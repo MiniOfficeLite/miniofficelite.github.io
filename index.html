@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v101-1">
+<meta name="office-lite-build" content="v102-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -311,7 +311,17 @@
   .print-shortcut svg { width: 18px; height: 18px; }
   .mail-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-block: 12px; }
   .mail-options select { width: 100%; padding-inline: 7px; }
-  #mail-status { overflow-wrap: anywhere; }
+  #mail-status, #mail-gmail-state, #gmail-setup-status { overflow-wrap: anywhere; }
+  .mail-heading, .gmail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+  .mail-heading { justify-content: space-between; margin-bottom: 12px; }
+  .mail-heading #mail-title { margin: 0; }
+  #mail-gmail-state { margin: 0 0 10px; font-size: 13px; color: var(--quiet); }
+  #mail-saved-field { display: grid; gap: 4px; margin-top: 10px; }
+  #mail-saved-file { max-width: 100%; }
+  #gmail-setup-options { margin-top: 12px; }
+  #gmail-setup-options summary { width: fit-content; }
+  #gmail-setup-options form { margin-top: 8px; }
+  #mail-gmail-drafts, #gmail-open-webmail { color: var(--accent); padding: 4px; }
   #mail-actions { flex-wrap: wrap; justify-content: flex-start; }
   #mail-preview { margin: 12px 0 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
   #mail-preview-image { display: block; max-width: 100%; max-height: 36dvh; margin: 0 auto; object-fit: contain; }
@@ -451,7 +461,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.101</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.102</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1051,7 +1061,11 @@
   </div>
 </footer>
 <dialog id="mail-dialog" class="clipboard-dialog" aria-labelledby="mail-title">
-  <h2 id="mail-title">Email a file</h2>
+  <div class="mail-heading">
+    <h2 id="mail-title">Email a file</h2>
+    <button id="mail-connect" type="button" aria-haspopup="dialog" aria-controls="gmail-setup" hidden>Connect email</button>
+  </div>
+  <p id="mail-gmail-state" role="status" hidden></p>
   <form id="mail-form">
     <div class="mail-options">
       <label for="mail-scope">Include
@@ -1059,15 +1073,19 @@
           <option value="selection">Selection</option>
           <option value="current">Current file</option>
           <option value="worksheet" hidden>Current worksheet</option>
+          <option value="saved">Saved file</option>
         </select>
       </label>
-      <label for="mail-format">Attach as
+      <label id="mail-format-field" for="mail-format">Attach as
         <select id="mail-format">
           <option value="file">File</option>
           <option value="image">PNG image</option>
         </select>
       </label>
     </div>
+    <label id="mail-saved-field" for="mail-saved-file" hidden>Choose a saved file
+      <input id="mail-saved-file" type="file">
+    </label>
     <p id="mail-status" role="status"></p>
     <div class="dialog-actions">
       <button id="mail-close" type="button">Close</button>
@@ -1075,6 +1093,8 @@
     </div>
   </form>
   <div id="mail-actions" class="dialog-actions" hidden>
+    <button id="mail-gmail-draft" class="primary" type="button" hidden>Create Gmail draft with attachment</button>
+    <a id="mail-gmail-drafts" href="https://mail.google.com/" target="_blank" rel="noopener noreferrer" hidden>Open Gmail Drafts</a>
     <button id="mail-share" class="primary" type="button">Share file…</button>
     <button id="mail-preview-open" type="button" aria-controls="mail-preview" aria-expanded="false">Open in OfficeLite</button>
     <a id="mail-open-draft" href="mailto:?subject=OfficeLite%20attachment" title="Open a blank draft in your default mail app">Open email draft</a>
@@ -1085,6 +1105,30 @@
     <figcaption id="mail-preview-caption"></figcaption>
     <button id="mail-preview-share" class="primary" type="button" hidden>Share preview image…</button>
   </figure>
+</dialog>
+
+<dialog id="gmail-setup" class="clipboard-dialog" aria-labelledby="gmail-setup-title">
+  <h2 id="gmail-setup-title">Connect email</h2>
+  <p>Use your own Gmail or Google Workspace account to create a draft with the attachment. Choose the recipient and send it in Gmail.</p>
+  <p id="gmail-setup-status" role="status"></p>
+  <div class="gmail-actions">
+    <button id="gmail-authorize" class="primary" type="button" hidden>Connect Gmail</button>
+    <button id="gmail-forget" type="button" hidden>Forget account on this device</button>
+    <a id="gmail-open-webmail" href="https://mail.google.com/" target="_blank" rel="noopener noreferrer">Open Gmail</a>
+  </div>
+  <details id="gmail-setup-options" class="menu">
+    <summary>Gmail setup for administrators</summary>
+    <form id="gmail-config-form">
+      <label class="save-as-label" for="gmail-client-id">Google OAuth web client ID</label>
+      <input class="save-as-input" id="gmail-client-id" type="text" spellcheck="false"
+        autocomplete="off" maxlength="160" placeholder="…apps.googleusercontent.com" required>
+      <p class="save-location-note">Enter the public client ID for a Google Cloud app with the Gmail API enabled and this site listed as an authorized JavaScript origin.</p>
+      <button type="submit">Save client ID</button>
+    </form>
+  </details>
+  <div class="dialog-actions">
+    <button id="gmail-close" type="button">Done</button>
+  </div>
 </dialog>
 
 <dialog id="pdf-save-as-dialog" class="clipboard-dialog" aria-labelledby="pdf-save-as-title">
@@ -14041,6 +14085,7 @@ const mailDialog = byId("mail-dialog");
 const mailForm = byId("mail-form");
 const mailScope = byId("mail-scope");
 const mailFormat = byId("mail-format");
+const mailSavedFile = byId("mail-saved-file");
 const mailStatus = byId("mail-status");
 const mailActions = byId("mail-actions");
 const mailShare = byId("mail-share");
@@ -14335,6 +14380,15 @@ function refreshMailOptions() {
   mailAttachment = null;
   mailActions.hidden = true;
   clearMailPreview();
+  mailDialog.dispatchEvent(new Event("office-mail-attachment"));
+  const saved = mailScope.value === "saved";
+  byId("mail-saved-field").hidden = !saved;
+  byId("mail-format-field").hidden = saved;
+  if (saved) {
+    mailPrepare.disabled = !mailSavedFile.files.length;
+    mailStatus.textContent = mailPrepare.disabled ? "Choose a saved file from your device." : "Prepare the selected file as an attachment.";
+    return;
+  }
   const selected = mailScope.value === "selection";
   const image = mailFormat.value === "image";
   const pdf = mailSource.mode === "pdf";
@@ -14378,6 +14432,7 @@ mailButton.addEventListener("click", () => {
   mailScope.querySelector('[value="selection"]').disabled = !hasSelection;
   mailScope.value = hasSelection ? "selection" : "current";
   mailFormat.value = "file";
+  mailSavedFile.value = "";
   mailRequest++;
   mailScope.disabled = mailFormat.disabled = false;
   refreshMailOptions();
@@ -14386,29 +14441,36 @@ mailButton.addEventListener("click", () => {
 
 mailScope.addEventListener("change", refreshMailOptions);
 mailFormat.addEventListener("change", refreshMailOptions);
+mailSavedFile.addEventListener("change", refreshMailOptions);
 byId("mail-close").addEventListener("click", () => mailDialog.close());
 mailDialog.addEventListener("close", () => {
   if (mailDialog.open) return;
   mailRequest++;
   mailAttachment = mailSource = null;
-  mailScope.disabled = mailFormat.disabled = false;
+  mailScope.disabled = mailFormat.disabled = mailSavedFile.disabled = false;
+  mailSavedFile.value = "";
   mailActions.hidden = true;
   clearMailPreview();
+  mailDialog.dispatchEvent(new Event("office-mail-attachment"));
 });
 mailForm.addEventListener("submit", async event => {
   event.preventDefault();
+  if (mailPrepare.disabled) return;
   const request = ++mailRequest;
-  mailPrepare.disabled = mailScope.disabled = mailFormat.disabled = true;
+  const saved = mailScope.value === "saved";
+  mailPrepare.disabled = mailScope.disabled = mailFormat.disabled = mailSavedFile.disabled = true;
   mailActions.hidden = true;
   mailAttachment = null;
   clearMailPreview();
+  mailDialog.dispatchEvent(new Event("office-mail-attachment"));
   mailStatus.textContent = "Preparing attachment…";
   try {
-    const file = await makeMailAttachment(mailSource, mailScope.value, mailFormat.value === "image");
+    const file = saved ? mailSavedFile.files[0] : await makeMailAttachment(mailSource, mailScope.value, mailFormat.value === "image");
+    if (!file) throw new Error("Choose a saved file from your device.");
     if (request !== mailRequest) return;
     mailAttachment = file;
     mailShare.hidden = !canShareMailFile(file);
-    mailPreviewOpen.hidden = mailSource.mode === "pdf" && !mailSource.session.canCopy;
+    mailPreviewOpen.hidden = saved ? file.type !== "image/png" : mailSource.mode === "pdf" && !mailSource.session.canCopy;
     let nextStep = "Select Share file and choose a mail app.";
     if (mailShare.hidden) {
       nextStep = typeof navigator.share === "function" && file.type !== "image/png" && !mailPreviewOpen.hidden
@@ -14417,10 +14479,11 @@ mailForm.addEventListener("submit", async event => {
     }
     mailStatus.textContent = file.name + " is ready. " + nextStep;
     mailActions.hidden = false;
+    mailDialog.dispatchEvent(new Event("office-mail-attachment"));
   } catch (error) {
     if (request === mailRequest) mailStatus.textContent = error.message || "Could not prepare the attachment.";
   } finally {
-    if (request === mailRequest) mailPrepare.disabled = mailScope.disabled = mailFormat.disabled = false;
+    if (request === mailRequest) mailPrepare.disabled = mailScope.disabled = mailFormat.disabled = mailSavedFile.disabled = false;
   }
 });
 mailPreviewOpen.addEventListener("click", async () => {
@@ -14440,10 +14503,10 @@ mailPreviewOpen.addEventListener("click", async () => {
         : await makeMailAttachment(mailSource, selected ? "selection" : "worksheet", true);
     if (request !== mailRequest || mailAttachment !== attachment) return;
     let caption = "Attachment preview";
-    if (!selected && mailSource.mode === "excel" && scope !== "worksheet" && mailSource.sheets.length > 1) {
+    if (scope === "current" && mailSource.mode === "excel" && mailSource.sheets.length > 1) {
       caption = "Current worksheet preview";
     }
-    if (!selected && mailSource.mode === "pdf" && mailSource.session.doc.numPages > 1) {
+    if (scope === "current" && mailSource.mode === "pdf" && mailSource.session.doc.numPages > 1) {
       caption = "Page " + mailSource.session.page + " preview";
     }
     mailPreviewFile = image;
@@ -15013,5 +15076,6 @@ restorePdfTabPreference();
   }, { once: true });
 })();
 </script>
+<script src="./mail-gmail.js?v=102"></script>
 </body>
 </html>
