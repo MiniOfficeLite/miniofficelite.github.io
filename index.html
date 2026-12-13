@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v99-1">
+<meta name="office-lite-build" content="v100-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -60,6 +60,17 @@
   button.primary { background: var(--primary-bg); color: #fff; border-color: var(--primary-bg); font-weight: 650; }
   button.primary:hover { background: var(--primary-hover); }
   .topbar { position: relative; z-index: 6; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 8px 12px; background: var(--paper); border-bottom: 1px solid var(--line); }
+  .current-file-name {
+    flex: 0 0 100%; min-width: 0; padding: 1px 6px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; text-align: center;
+    font-size: 14px; font-weight: 650; line-height: 1.3; color: var(--ink);
+  }
+  @media (max-width: 600px) {
+    .current-file-name {
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+      white-space: normal; overflow-wrap: anywhere;
+    }
+  }
   .topbar :is(.editor-controls, .file-shortcuts, .actions, .file-controls) { display: contents; }
   .topbar :is(.brand, .tabs) { margin-inline-end: 3px; }
   .brand { display: flex; align-items: center; gap: 9px; white-space: nowrap; font-size: 17px; font-weight: 720; letter-spacing: -.025em; }
@@ -430,10 +441,11 @@
 </head>
 <body>
 <header class="topbar">
+  <div id="current-file-name" class="current-file-name" aria-live="polite" dir="auto" title="New Sheet">New Sheet</div>
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.99</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.100</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1450,6 +1462,8 @@ const WORKSPACE_KEY = "office_lite_workspace_v3";
 const PDF_TAB_KEY = "office_lite_pdf_tab_active";
 const DEFAULT_WORKSPACE_FILENAME = "office-lite-workspace.json";
 let workspaceFilename = DEFAULT_WORKSPACE_FILENAME;
+const defaultEditorFileNames = { excel: "New Sheet", word: "New Doc" };
+let editorFileNames = { excel: "", word: "" };
 let savedLocalPayload = null;
 let localSavePending = false;
 
@@ -1504,7 +1518,7 @@ const fileShortcuts = document.querySelectorAll("[data-file-shortcut]");
 
 const hoverHelpControls = [
   ":is(.topbar, .ribbon, .formula-bar, .workbook-bar, .status-bar, .pdf-toolbar, .pdf-text-form, .welcome-actions, #edit-menu) :is(button, select, summary, input[type='range'], input[type='color'])",
-  "#grid [title], #save-state[title], #cell-label[title], #pdf-file-name[title], .pdf-notes [title], .pdf-text-targets [title], #link-preview-url[title]",
+  "#grid [title], #current-file-name[title], #save-state[title], #cell-label[title], #pdf-file-name[title], .pdf-notes [title], .pdf-text-targets [title], #link-preview-url[title]",
 ].join(", ");
 const hoverHelp = byId("office-hover-help");
 let hoverTarget, hoverTitle, hoverTimer;
@@ -1739,7 +1753,7 @@ function cleanStyle(value) {
 }
 
 function readWorkspace(value) {
-  const active = { ...readSheetState(value), viewZoom: {
+  const active = { ...readSheetState(value), editorFileNames: readEditorFileNames(value.editorFileNames), viewZoom: {
     excel: validViewZoom(value.viewZoom?.excel), word: validViewZoom(value.viewZoom?.word)
   } };
   if (value.workbookSheets === undefined) return active;
@@ -1752,7 +1766,8 @@ function readWorkspace(value) {
       sheets[value.workbookSheetIndex].details.hidden) throw new Error("Invalid workbook worksheet names");
   return {
     ...sheets[value.workbookSheetIndex],
-    wordHtml: active.wordHtml, mode: active.mode, filename: active.filename, viewZoom: active.viewZoom,
+    wordHtml: active.wordHtml, mode: active.mode, filename: active.filename,
+    editorFileNames: active.editorFileNames, viewZoom: active.viewZoom,
     workbookSheets: sheets, workbookSheetIndex: value.workbookSheetIndex,
     workbookStructureLocked: value.workbookStructureLocked === true,
     deletedWorksheetNames: Array.isArray(value.deletedWorksheetNames) ?
@@ -2008,6 +2023,12 @@ function loadWorkbookSheet(index, message = "") {
   excelWrap.focus({ preventScroll: true });
 }
 
+function readEditorFileNames(value) {
+  if (!isRecord(value)) return null;
+  const clean = name => typeof name === "string" ? name.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 255) : "";
+  return { excel: clean(value.excel), word: clean(value.word) };
+}
+
 function applyWorkspace(workspace) {
   workbookSheets = workspace.workbookSheets ?? null;
   workbookSheetIndex = workspace.workbookSheetIndex ?? 0;
@@ -2020,6 +2041,13 @@ function applyWorkspace(workspace) {
   invalidateSheetCopy();
   resetSheetHistory();
   docPage.innerHTML = workspace.wordHtml || "<p><br></p>";
+  const hasWorkbook = workbookSheets || sheetHasContent();
+  const hasDocument = documentHasContent();
+  const savedName = workspace.filename !== DEFAULT_WORKSPACE_FILENAME ? workspace.filename : "";
+  editorFileNames = workspace.editorFileNames ?? {
+    excel: hasWorkbook ? savedName || "Workbook" : "",
+    word: hasDocument ? savedName || "Document" : ""
+  };
   resetDocumentTableSelection();
   lastDocRange = null;
   selectImportedCell();
@@ -2028,7 +2056,9 @@ function applyWorkspace(workspace) {
 }
 
 function workspaceData(filename = workspaceFilename) {
-  const workspace = { ...activeSheetModel(), filename, wordHtml: docPage.innerHTML, mode: currentMode, viewZoom };
+  const workspace = {
+    ...activeSheetModel(), filename, editorFileNames, wordHtml: docPage.innerHTML, mode: currentMode, viewZoom
+  };
   if (!workbookSheets) return workspace;
   captureActiveWorkbookSheet();
   const workbookStyles = [];
@@ -2138,10 +2168,22 @@ function setStatus(message) {
   statusMsg.textContent = message;
 }
 
+function refreshCurrentFileName() {
+  const inPdf = document.body.hasAttribute("data-pdf-tab");
+  const name = inPdf
+    ? pdfSession?.downloadName || (!pdfSession?.isNew && pdfSession?.name) || "New PDF"
+    : editorFileNames[currentMode] || defaultEditorFileNames[currentMode];
+  const label = byId("current-file-name");
+  if (label.textContent === name) return;
+  clearHoverHelp();
+  label.textContent = label.title = name;
+}
+
 function switchMode(mode, persist = true) {
   if (document.body.hasAttribute("data-pdf-tab")) leavePdfTab();
   if (mode !== "excel" && sheetSizeDialog.open) closeSheetSize(false);
   currentMode = mode;
+  refreshCurrentFileName();
   const newLabel = mode === "excel" ? "New Workbook" : "New Document";
   byId("btn-new-editor").textContent = byId("quick-new").textContent = newLabel;
   const quickOpen = byId("quick-open");
@@ -7467,7 +7509,8 @@ function showSaveAsDialog(format = "") {
   if (fileActionBusy || localSaveDialog.open || saveAsDialog.open || pdfLinkDialog.open) return;
   fileMenu.open = markdownMenu.open = false;
   commitOpenCell();
-  saveAsName.value = workspaceFilename.replace(/\.json$/i, "");
+  const currentName = editorFileNames[currentMode] || defaultEditorFileNames[currentMode];
+  saveAsName.value = currentName.replace(/\.(?:json|xlsx|docx|rtf|txt|md|markdown)$/i, "").slice(0, 120);
   saveAsFormat.value = format;
   saveAsName.setCustomValidity("");
   workspaceSaveDestination.reset();
@@ -7484,7 +7527,8 @@ function showLocalSaveDialog() {
 
   fileMenu.open = markdownMenu.open = false;
   byId("local-save-title").textContent = isPdf ? "Save PDF" : "Save Workspace";
-  const name = isPdf ? pdfSession.name : workspaceFilename;
+  const name = isPdf ? pdfSession.name :
+    editorFileNames[currentMode] ? workspaceFilename : defaultEditorFileNames[currentMode] + ".json";
   const extension = isPdf ? ".pdf" : ".json";
   localSaveName.value = name;
   localSaveName.setCustomValidity("");
@@ -7496,8 +7540,14 @@ function showLocalSaveDialog() {
 
 function saveWorkspace(name) {
   hideSheetCopyOutline();
-  if (!saveLocal(true, name)) return false;
+  const previousFileName = editorFileNames[currentMode];
+  if (name !== workspaceFilename || !previousFileName) editorFileNames[currentMode] = name;
+  if (!saveLocal(true, name)) {
+    editorFileNames[currentMode] = previousFileName;
+    return false;
+  }
   setWorkspaceFilename(name);
+  refreshCurrentFileName();
   setStatus("Workspace saved in this browser.");
   return true;
 }
@@ -7564,8 +7614,10 @@ byId("save-as-form").addEventListener("submit", async event => {
   try {
     const result = await workspaceSaveDestination.save(name, mimeType, extension, saveAsFormat.selectedOptions[0].textContent, serialize);
     if (!result) return;
-    if (format === "workspace") {
-      setWorkspaceFilename(result.name);
+    if (format === "workspace") setWorkspaceFilename(result.name);
+    if (format === "workspace" || format === currentMode || format === "markdown") {
+      editorFileNames[currentMode] = result.name;
+      refreshCurrentFileName();
       saveLocal();
     }
     hideSheetCopyOutline();
@@ -7597,6 +7649,8 @@ async function openWorkspaceFile(file) {
   mergeOwners.clear();
   applyWorkspace(workspace);
   setWorkspaceFilename(cleanWorkspaceFilename(file.name) || workspace.filename);
+  editorFileNames = { excel: file.name, word: file.name };
+  refreshCurrentFileName();
   setStatus("Opened " + workspaceFilename + ".");
   saveLocal();
 }
@@ -7943,6 +7997,8 @@ async function openMarkdownFile(file, mode) {
     if (docPage.textContent.trim() && !confirm("Replace the current document with " + file.name + "?")) return;
     loadDocumentHtml(imported.html);
   }
+  editorFileNames[imported.mode] = file.name;
+  refreshCurrentFileName();
   if (saveLocal()) setStatus("Opened " + file.name + " in " + (imported.mode === "excel" ? "Spreadsheet." : "Document."));
 }
 
@@ -9428,6 +9484,7 @@ excelFileInput.onchange = async () => {
     resetSheetHistory();
     buildGrid();
     excelWrap.scrollTo(0, 0);
+    editorFileNames.excel = file.name;
     switchMode("excel", false);
     if (saveLocal()) setStatus("Opened " + file.name + " · " + sheets.length + (sheets.length === 1 ? " worksheet" : " worksheets"));
     excelWrap.focus({ preventScroll: true });
@@ -9780,6 +9837,7 @@ openDocumentInput.onchange = async () => {
       confirmation.showModal();
       if (await choice !== "replace") return;
     }
+    editorFileNames.word = file.name;
     loadDocumentHtml(html);
     if (saveLocal()) setStatus("Opened " + file.name + " in Document.");
   } catch (error) {
@@ -10075,6 +10133,8 @@ function documentHasContent() {
 function startBlankEditor(mode) {
   if (currentMode !== mode) return;
   if (mode === "excel") {
+    editorFileNames.excel = "";
+    refreshCurrentFileName();
     const replacesWorkbook = Boolean(workbookSheets);
     resetImportedWorkbook();
     rows = DEFAULT_ROWS;
@@ -10089,12 +10149,15 @@ function startBlankEditor(mode) {
     clearSheetCopy();
     selectCell(1, 0, false);
     buildGrid();
-    if (replacesWorkbook) { resetSheetHistory(); saveLocal(); }
-    else saveSheetChange();
+    if (replacesWorkbook) resetSheetHistory();
+    if (replacesWorkbook || !saveSheetChange()) saveLocal();
     renderWorkbookTabs();
     excelWrap.focus({ preventScroll: true });
     setStatus("New blank sheet.");
   } else if (blankDocumentWithUndo()) {
+    editorFileNames.word = "";
+    refreshCurrentFileName();
+    saveLocal();
     setStatus("New blank document.");
   }
 }
@@ -11346,6 +11409,7 @@ function activatePdfTab() {
   tab.setAttribute("aria-selected", "true");
   tab.tabIndex = 0;
   pdfDialog.hidden = false;
+  refreshCurrentFileName();
   refreshPdfControls();
 }
 
@@ -11368,6 +11432,7 @@ function showPdfInTab(edit) {
   activatePdfTab();
   const name = byId("pdf-file-name");
   name.textContent = name.title = pdfSession.name;
+  refreshCurrentFileName();
   setPdfEditMode(edit);
   if (!pdfViews.length) void preparePdfViews();
 }
@@ -11411,7 +11476,7 @@ async function createBlankPdf() {
     const { PDFDocument, PageSizes } = await loadPdfWriter();
     const blank = await PDFDocument.create();
     blank.addPage(PageSizes.A4);
-    if (await loadPdfSession((await blank.save()).buffer, "Untitled.pdf", true)) clearPdfClipboard();
+    if (await loadPdfSession((await blank.save()).buffer, "New PDF.pdf", true, { isNew: true })) clearPdfClipboard();
   } catch {
     pdfMessage.textContent = "Could not create a blank PDF.";
   } finally {
@@ -11493,7 +11558,7 @@ async function loadPdfSession(bytes, name, edit, saved = null) {
     const savedZoom = Number(saved?.zoom);
     const zoom = savedZoom >= .25 && savedZoom <= 3 ? String(savedZoom) : "fit";
     pdfSession = {
-      task, doc, bytes, name, page, zoom, scrollTop: saved?.scrollTop || 0, scrollLeft: saved?.scrollLeft || 0,
+      task, doc, bytes, name, page, zoom, isNew: saved?.isNew === true, scrollTop: saved?.scrollTop || 0, scrollLeft: saved?.scrollLeft || 0,
       notes, savedNotes: notes, downloadName: saved?.downloadName, undo: [], redo: [],
       canAnnotate: allowed(engine.PermissionFlag.MODIFY_ANNOTATIONS) || allowed(engine.PermissionFlag.MODIFY_CONTENTS),
       canModifyContents: allowed(engine.PermissionFlag.MODIFY_CONTENTS),
@@ -13952,7 +14017,9 @@ function savePdfLocally(name) {
       bytes, name, page, zoom, scrollTop, scrollLeft, notes, downloadName, editing: false,
     }, key));
     session.name = name;
+    session.isNew = false;
     session.downloadName = downloadName;
+    refreshCurrentFileName();
     session.savedNotes = notes;
     const label = byId("pdf-file-name");
     label.textContent = label.title = name;
@@ -14483,6 +14550,7 @@ byId("pdf-save-as-form").onsubmit = event => {
     if (!word) {
       session.savedNotes = session.notes;
       session.downloadName = result.name;
+      refreshCurrentFileName();
     }
     pdfSaveAsDialog.close();
     pdfMessage.textContent = (result.downloaded ? "Downloaded " : "Saved ") + result.name + ".";
