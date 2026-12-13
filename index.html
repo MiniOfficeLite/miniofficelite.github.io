@@ -223,6 +223,13 @@
   .formula-keys .formula-symbols { font-variant-numeric: tabular-nums; }
   .grid-wrap { flex: 1; min-height: 0; overflow: auto; background: var(--paper); user-select: none; }
   .grid-wrap:focus { outline: none; }
+  #grid.hide-grid-lines td { border-color: transparent; }
+  .workbook-bar { display: flex; align-items: center; min-height: 37px; gap: 10px; padding: 4px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+  .workbook-tabs { display: flex; flex: 1; min-width: 0; gap: 4px; overflow-x: auto; }
+  .workbook-tabs button { flex: none; padding: 4px 12px; }
+  .workbook-tabs button[aria-current="true"] { font-weight: 700; border-color: #138067; }
+  .workbook-protection { color: var(--quiet); white-space: nowrap; font-size: 12px; }
+  body[data-pdf-tab] .workbook-bar { display: none; }
   #grid { table-layout: fixed; border-collapse: collapse; }
   #grid th, #grid td { padding: 0; border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); overflow: hidden; white-space: nowrap; font-size: 13px; }
   #grid th { position: sticky; z-index: 3; color: var(--quiet); background: var(--header); font-weight: 640; text-align: center; }
@@ -687,6 +694,10 @@
 <div class="grid-wrap" id="excel-wrap" tabindex="0" role="tabpanel" aria-labelledby="btn-mode-excel" aria-keyshortcuts="Shift+Space Control+Space">
   <table id="grid" aria-label="Spreadsheet cells"></table>
 </div>
+<div id="workbook-bar" class="workbook-bar" hidden>
+  <nav id="workbook-tabs" class="workbook-tabs" aria-label="Worksheets"></nav>
+  <span id="workbook-protection" class="workbook-protection"></span>
+</div>
 <div id="word-wrap" role="tabpanel" aria-labelledby="btn-mode-word" hidden>
   <div id="doc-page" contenteditable="true" role="textbox" aria-label="Document text" aria-multiline="true"><p><br></p></div>
 </div>
@@ -1142,6 +1153,10 @@ let localSavePending = false;
 let rows = DEFAULT_ROWS;
 let cols = DEFAULT_COLS;
 let sheetName = DEFAULT_SHEET_NAME;
+let workbookSheets = null;
+let workbookSheetIndex = 0;
+let workbookSource = "";
+let sheetDetails = {};
 let rowHeights = Object.create(null);
 let columnWidths = Object.create(null);
 let activeId = "A1";
@@ -1324,6 +1339,9 @@ function cleanStyle(value) {
   if (Number.isInteger(value.rotation) && (value.rotation >= 1 && value.rotation <= 180 || value.rotation === 255)) {
     clean.rotation = value.rotation;
   }
+  if (["top", "middle", "bottom"].includes(value.vertical)) clean.vertical = value.vertical;
+  if (typeof value.fontFamily === "string" && /^[\p{L}\p{N} ._-]{1,64}$/u.test(value.fontFamily)) clean.fontFamily = value.fontFamily;
+  if (typeof value.numberFormat === "string" && value.numberFormat.length <= 255) clean.numberFormat = value.numberFormat;
   if (colorPattern.test(value.bg)) clean.bg = value.bg;
   if (colorPattern.test(value.color)) clean.color = value.color;
   if (colorPattern.test(value.fontColor)) clean.fontColor = value.fontColor;
@@ -1333,12 +1351,31 @@ function cleanStyle(value) {
   if (link) clean.link = link;
   if (sheetBorderClasses.has(value.border)) clean.border = value.border;
   for (const side of borderSides) {
-    if (/^[123](\.5)?px (solid|double) #[\da-f]{6}$/i.test(value[side])) clean[side] = value[side];
+    if (/^[123](\.5)?px (solid|double|dashed|dotted) #[\da-f]{6}$/i.test(value[side])) clean[side] = value[side];
   }
   return clean;
 }
 
 function readWorkspace(value) {
+  const active = readSheetState(value);
+  if (value.workbookSheets === undefined) return active;
+  if (!Array.isArray(value.workbookSheets) || !value.workbookSheets.length ||
+      !Number.isInteger(value.workbookSheetIndex) ||
+      !value.workbookSheets[value.workbookSheetIndex]) throw new Error("Invalid workbook worksheets");
+  const styles = Array.isArray(value.workbookStyles) ? value.workbookStyles.map(cleanStyle) : null;
+  const sheets = value.workbookSheets.map(sheet => readSheetState(sheet, styles));
+  if (new Set(sheets.map(sheet => sheet.sheetName.toUpperCase())).size !== sheets.length ||
+      sheets[value.workbookSheetIndex].details.hidden) throw new Error("Invalid workbook worksheet names");
+  return {
+    ...sheets[value.workbookSheetIndex],
+    wordHtml: active.wordHtml, mode: active.mode, filename: active.filename,
+    workbookSheets: sheets, workbookSheetIndex: value.workbookSheetIndex,
+    workbookSource: typeof value.workbookSource === "string" &&
+      value.workbookSource.length <= Math.ceil(MAX_XLSX_SIZE / 3) * 4 ? value.workbookSource : ""
+  };
+}
+
+function readSheetState(value, styles = null) {
   if (!isRecord(value) || ![2, 3].includes(value.version)
       || !Number.isInteger(value.rows) || value.rows < 1 || value.rows > MAX_ROWS
       || !Number.isInteger(value.cols) || value.cols < 1 || value.cols > MAX_COLS
@@ -1347,13 +1384,14 @@ function readWorkspace(value) {
     throw new Error("Invalid Office Lite workspace");
   }
   const clean = {
-    rows: value.rows, cols: value.cols, sheetData: Object.create(null),
+    version: 3, rows: value.rows, cols: value.cols, sheetData: Object.create(null),
     sheetStyles: Object.create(null), mergedRanges: Object.create(null),
     wordHtml: sanitizeDocument(value.wordHtml), mode: value.mode === "word" ? "word" : "excel",
     filename: cleanWorkspaceFilename(value.filename) || DEFAULT_WORKSPACE_FILENAME,
     sheetName: cleanSheetName(value.sheetName),
     rowHeights: cleanDimensions(value.rowHeights, "row", value.rows),
-    columnWidths: cleanDimensions(value.columnWidths, "column", value.cols)
+    columnWidths: cleanDimensions(value.columnWidths, "column", value.cols),
+    details: cleanSheetDetails(value.details)
   };
 
   function isVisibleId(id) {
@@ -1367,7 +1405,11 @@ function readWorkspace(value) {
     clean.sheetData[id] = String(raw);
   }
   for (const [id, style] of Object.entries(value.sheetStyles)) {
-    if (isVisibleId(id)) clean.sheetStyles[id] = cleanStyle(style);
+    if (!isVisibleId(id)) continue;
+    if (styles && Number.isInteger(style)) {
+      if (!styles[style]) throw new Error("Invalid workbook cell style");
+      clean.sheetStyles[id] = { ...styles[style] };
+    } else clean.sheetStyles[id] = cleanStyle(style);
   }
   const covered = new Set();
   for (const [id, merge] of Object.entries(value.mergedRanges)) {
@@ -1393,22 +1435,136 @@ function cleanSheetName(name) {
     && !name.startsWith("'") && !name.endsWith("'") ? name : DEFAULT_SHEET_NAME;
 }
 
+function cleanSheetDetails(details) {
+  if (!isRecord(details)) return {};
+  const clean = {
+    hidden: details.hidden === true,
+    protected: details.protected === true,
+    date1904: details.date1904 === true,
+    unlocked: Object.create(null),
+    savedResults: Object.create(null)
+  };
+  for (const [id, flag] of Object.entries(details.unlocked ?? {})) {
+    if (/^[A-Z]{1,3}[1-9][0-9]{0,2}$/.test(id) && flag === true) clean.unlocked[id] = true;
+  }
+  for (const [id, result] of Object.entries(details.savedResults ?? {})) {
+    if (/^[A-Z]{1,3}[1-9][0-9]{0,2}$/.test(id) && isRecord(result) &&
+        typeof result.formula === "string" && typeof result.value === "string" &&
+        result.formula.length <= MAX_CELL_TEXT && result.value.length <= MAX_CELL_TEXT &&
+        ["n", "str", "e", "b"].includes(result.type)) clean.savedResults[id] = result;
+  }
+  if (typeof details.activeCell === "string" && /^[A-Z]{1,3}[1-9][0-9]{0,2}$/.test(details.activeCell)) {
+    clean.activeCell = details.activeCell;
+  }
+  for (const axis of ["hiddenRows", "hiddenColumns"]) {
+    clean[axis] = Array.isArray(details[axis]) ? details[axis].filter(Number.isInteger) : [];
+  }
+  if (details.hideGridLines === true) clean.hideGridLines = true;
+  if (Number.isFinite(details.defaultRowHeight)) clean.defaultRowHeight = clampDimension("row", details.defaultRowHeight);
+  if (Number.isFinite(details.defaultColumnWidth)) clean.defaultColumnWidth = clampDimension("column", details.defaultColumnWidth);
+  return clean;
+}
+
+function activeSheetModel() {
+  return { version: 3, rows, cols, sheetName, sheetData, sheetStyles, mergedRanges,
+    rowHeights, columnWidths, wordHtml: "", details: sheetDetails };
+}
+
+function resetImportedWorkbook() {
+  workbookSheets = null;
+  workbookSource = "";
+  workbookSheetIndex = 0;
+  sheetDetails = {};
+}
+
+function captureActiveWorkbookSheet() {
+  if (workbookSheets) workbookSheets[workbookSheetIndex] = activeSheetModel();
+}
+
+function useSheet(sheet) {
+  ({ rows, cols, sheetName, sheetData, sheetStyles, mergedRanges, rowHeights, columnWidths } = sheet);
+  sheetDetails = sheet.details || {};
+}
+
+function renderWorkbookTabs() {
+  const bar = byId("workbook-bar");
+  bar.hidden = !workbookSheets || currentMode !== "excel";
+  if (bar.hidden) return;
+  const tabs = byId("workbook-tabs");
+  const buttons = workbookSheets.flatMap((sheet, index) => {
+    if (sheet.details?.hidden) return [];
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = sheet.sheetName;
+    button.setAttribute("aria-current", String(index === workbookSheetIndex));
+    button.onclick = () => switchWorkbookSheet(index);
+    return [button];
+  });
+  tabs.replaceChildren(...buttons);
+  byId("workbook-protection").textContent = sheetDetails.protected ? "Protected sheet" : "";
+}
+
+function selectImportedCell() {
+  const selection = parseId(sheetDetails.activeCell || "A1");
+  selectCell(selection.r, selection.c, false);
+}
+
+function switchWorkbookSheet(index) {
+  if (fileActionBusy || currentMode !== "excel" || index === workbookSheetIndex ||
+      !workbookSheets?.[index] || workbookSheets[index].details.hidden) return;
+  commitOpenCell();
+  stopSheetDrag();
+  sheetDetails.activeCell = activeId;
+  captureActiveWorkbookSheet();
+  workbookSheetIndex = index;
+  useSheet(workbookSheets[index]);
+  clearSheetCopy();
+  mergeOwners.clear();
+  resetSheetHistory();
+  selectImportedCell();
+  buildGrid();
+  excelWrap.scrollTo(0, 0);
+  renderWorkbookTabs();
+  setStatus(sheetName + (sheetDetails.protected ? " · Protected sheet. Unlocked cells can be edited." : ""));
+  saveLocal();
+  excelWrap.focus({ preventScroll: true });
+}
+
 function applyWorkspace(workspace) {
-  ({ rows, cols, sheetName, sheetData, sheetStyles, mergedRanges, rowHeights, columnWidths } = workspace);
+  workbookSheets = workspace.workbookSheets ?? null;
+  workbookSheetIndex = workspace.workbookSheetIndex ?? 0;
+  workbookSource = workspace.workbookSource ?? "";
+  useSheet(workspace);
   sheetClipboard = null;
   invalidateSheetCopy();
   resetSheetHistory();
   docPage.innerHTML = workspace.wordHtml || "<p><br></p>";
   resetDocumentTableSelection();
   lastDocRange = null;
-  selectCell(1, 0, false);
+  selectImportedCell();
   buildGrid();
   switchMode(workspace.mode, false);
 }
 
 function workspaceData(filename = workspaceFilename) {
-  return { version: 3, filename, rows, cols, sheetName, sheetData, sheetStyles, mergedRanges, rowHeights, columnWidths,
-    wordHtml: docPage.innerHTML, mode: currentMode };
+  const workspace = { ...activeSheetModel(), filename, wordHtml: docPage.innerHTML, mode: currentMode };
+  if (!workbookSheets) return workspace;
+  captureActiveWorkbookSheet();
+  const workbookStyles = [];
+  const indexByStyle = new Map();
+  const sheets = workbookSheets.map(sheet => ({
+    ...sheet,
+    sheetStyles: Object.fromEntries(Object.entries(sheet.sheetStyles).map(([id, style]) => {
+      const key = JSON.stringify(style);
+      if (!indexByStyle.has(key)) {
+        indexByStyle.set(key, workbookStyles.length);
+        workbookStyles.push(style);
+      }
+      return [id, indexByStyle.get(key)];
+    }))
+  }));
+  return { ...workspace, sheetData: {}, sheetStyles: {}, mergedRanges: {}, details: {},
+    workbookSheets: sheets, workbookStyles, workbookSheetIndex, workbookSource };
 }
 
 function showSaveState(text, error = false) {
@@ -1451,7 +1607,7 @@ function restoreLocal() {
     const pending = parsed.pendingCell;
     const cell = typeof pending?.id === "string" ? parseId(pending.id) : null;
     if (cell && cell.r >= 1 && cell.r <= rows && cell.c >= 0 && cell.c < cols &&
-        (mergeOwners.get(pending.id) ?? pending.id) === pending.id &&
+        (mergeOwners.get(pending.id) ?? pending.id) === pending.id && !isProtectedCell(pending.id) &&
         typeof pending.value === "string" && pending.value.length <= MAX_CELL_TEXT) {
       writeCell(pending.id, pending.value);
       updateSelection();
@@ -1519,6 +1675,7 @@ function switchMode(mode, persist = true) {
     byId(name + "-wrap").hidden = mode !== name;
   }
   byId("sheet-formula-tools").hidden = mode !== "excel";
+  renderWorkbookTabs();
   byId("btn-xls").hidden = mode !== "excel";
   byId("btn-csv").hidden = mode !== "excel";
   byId("btn-word").hidden = mode !== "word";
@@ -1927,31 +2084,86 @@ function getCellValue(id, cache = new Map()) {
   return typeof value === "number" ? value : formulaText(value);
 }
 
+function displayExcelNumber(value, format, date1904) {
+  const sections = format.match(/(?:[^;"]|"(?:[^"]|"")*")+/g) || [];
+  const section = sections[value < 0 && sections.length > 1 ? 1 : value === 0 && sections.length > 2 ? 2 : 0] || format;
+  const pattern = section.replace(/\[(?:Black|Blue|Cyan|Green|Magenta|Red|White|Yellow|Color\d+)\]/gi, "");
+  if (/^(?:[mdyhsaApP:/ .-]|AM\/PM)+$/i.test(pattern) && /[ymdhs]/i.test(pattern)) {
+    const whole = Math.floor(value);
+    if (value < 0 || value >= 2958466) return String(value);
+    const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, whole < 60 ? 31 : 30);
+    const date = new Date(epoch + Math.round(value * 86400000));
+    const year = date.getUTCFullYear(), month = date.getUTCMonth() + 1, hours = date.getUTCHours();
+    const leapDay = !date1904 && whole === 60;
+    const day = leapDay ? 29 : date.getUTCDate();
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const fullMonth = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" });
+    const pad = (number, count) => String(number).padStart(count, "0");
+    const twelveHours = /AM\/PM/i.test(pattern);
+    const tokens = [...pattern.matchAll(/AM\/PM|y+|m+|d+|h+|s+|./gi)].map(match => match[0]);
+    return tokens.map((token, i) => {
+      const key = token.toLowerCase(), length = key.length;
+      if (key === "am/pm") return hours < 12 ? "AM" : "PM";
+      if (key[0] === "y") return length < 4 ? pad(year % 100, 2) : String(year);
+      if (key[0] === "d") return length > 2
+        ? new Intl.DateTimeFormat("en-US", { weekday: length === 3 ? "short" : "long", timeZone: "UTC" }).format(date) : pad(day, length);
+      if (key[0] === "h") return pad(twelveHours ? hours % 12 || 12 : hours, length);
+      if (key[0] === "s") return pad(date.getUTCSeconds(), length);
+      if (key[0] !== "m") return token;
+      const minutes = /h/i.test(tokens.slice(0, i).join("")) || /^:s/i.test(tokens.slice(i + 1).join(""));
+      if (minutes) return pad(date.getUTCMinutes(), length);
+      const actualMonth = leapDay ? 2 : month;
+      return length >= 4 ? fullMonth.format(new Date(Date.UTC(year, actualMonth - 1, 1))) :
+        length === 3 ? monthNames[actualMonth - 1] : pad(actualMonth, length);
+    }).join("");
+  }
+  const parts = /^([^0#?]*)([0#?][0#?,]*)(?:\.([0#?]+))?([^0#?]*)$/.exec(pattern);
+  if (!parts) return String(value);
+  const [, prefix, digits, decimals = "", suffix] = parts;
+  const countPercent = (suffix.match(/%/g) || []).length;
+  const maxFraction = Math.min(20, decimals.length);
+  const minFraction = Math.min(maxFraction, (decimals.match(/0/g) || []).length);
+  const number = (sections.length > 1 ? Math.abs(value) : value) * (100 ** countPercent);
+  const rendered = new Intl.NumberFormat("en-US", {
+    useGrouping: digits.includes(","), minimumIntegerDigits: Math.max(1, Math.min(21, (digits.match(/0/g) || []).length)),
+    minimumFractionDigits: minFraction, maximumFractionDigits: maxFraction
+  }).format(number);
+  const literal = text => text.replace(/"([^"]*)"|\\(.)|_.|\*./g, (_, quoted, escaped) => quoted ?? escaped ?? "");
+  return literal(prefix) + rendered + literal(suffix);
+}
+
 function cellDisplayText(id, value) {
   const raw = sheetData[id]?.trim() ?? "";
+  const format = sheetStyles[id]?.numberFormat;
+  if (typeof value === "number" && format) return displayExcelNumber(value, format, sheetDetails.date1904);
   return typeof value === "number" && !raw.startsWith("=") && raw.endsWith("%") ? raw : String(value);
 }
 
-function getCellResult(id, cache, active) {
-  if (cache.has(id)) return cache.get(id);
-  if (active.has(id)) return new FormulaError("#CYCLE!");
+function getCellResult(id, cache, active, sheet = null) {
+  const key = (sheet?.sheetName ?? sheetName) + "!" + id;
+  if (cache.has(key)) return cache.get(key);
+  if (active.has(key)) return new FormulaError("#CYCLE!");
   if (active.size >= 128) return new FormulaError("#NUM!");
-  const raw = sheetData[id] ?? "";
+  const raw = (sheet?.sheetData ?? sheetData)[id] ?? "";
   let value;
   if (!raw.startsWith("=")) {
     value = literalValue(raw);
   } else {
-    active.add(id);
+    active.add(key);
     try {
-      value = parseFormula(raw.slice(1), cache, active, id);
+      value = parseFormula(raw.slice(1), cache, active, id, sheet);
       if (typeof value === "number") value = Number(value.toPrecision(15));
     } catch (error) {
       value = error instanceof FormulaError ? error : new FormulaError("#ERR");
+      const saved = (sheet?.details ?? sheetDetails).savedResults?.[id];
+      if (saved?.formula === raw && ["#ERR", "#NAME?"].includes(value.message)) {
+        value = saved.type === "str" ? saved.value : saved.type === "b" ? saved.value === "1" : literalValue(saved.value);
+      }
     } finally {
-      active.delete(id);
+      active.delete(key);
     }
   }
-  cache.set(id, value);
+  cache.set(key, value);
   return value;
 }
 
@@ -1974,9 +2186,9 @@ function formulaRange(first, last) {
   };
 }
 
-function parseFormula(expression, cache, active, id) {
+function parseFormula(expression, cache, active, id, sheet = null) {
   if (expression.length > 8192) formulaError("#NUM!");
-  const tokens = expression.match(/"(?:[^"]|"")*"|#(?:N\/A|NAME\?|[A-Z0-9/]+!|ERR)|(?:_xlfn\.)?[A-Z_][A-Z_0-9.]*?(?=\s*\()|\$?[A-Z]+\$?\d+|\$\d+|\d+(?:\.\d*)?(?:E[+-]?\d+)?|\.\d+(?:E[+-]?\d+)?|\$?[A-Z_][A-Z_0-9.]*|<=|>=|<>|[^\s]/gi) || [];
+  const tokens = expression.match(/"(?:[^"]|"")*"|'(?:[^']|'')*'(?=!)|[A-Z_][A-Z_0-9.]*(?=!)|#(?:N\/A|NAME\?|[A-Z0-9/]+!|ERR)|(?:_xlfn\.)?[A-Z_][A-Z_0-9.]*?(?=\s*\()|\$?[A-Z]+\$?\d+|\$\d+|\d+(?:\.\d*)?(?:E[+-]?\d+)?|\.\d+(?:E[+-]?\d+)?|\$?[A-Z_][A-Z_0-9.]*|<=|>=|<>|[^\s]/gi) || [];
   const precedence = { "=": 1, "<>": 1, "<": 1, ">": 1, "<=": 1, ">=": 1, "&": 2, "+": 3, "-": 3, "*": 4, "/": 4, "^": 5 };
   let index = 0, depth = 0;
   const next = () => tokens[index];
@@ -2000,8 +2212,18 @@ function parseFormula(expression, cache, active, id) {
   }
   function primary() {
     if (++depth > 100) formulaError("#NUM!");
-    const token = tokens[index++];
+    let token = tokens[index++];
     if (!token) formulaError("#ERR");
+    let referenceSheet = sheet;
+    let qualified = false;
+    if (take("!")) {
+      qualified = true;
+      const name = (token.startsWith("'") ? token.slice(1, -1).replace(/''/g, "'") : token).toUpperCase();
+      referenceSheet = name === sheetName.toUpperCase() ? null : workbookSheets?.find(item => item.sheetName.toUpperCase() === name);
+      token = tokens[index++];
+      if (!token || referenceSheet === undefined) formulaError("#REF!");
+    }
+    const makeRange = (first, last) => ({ ...formulaRange(first, last), sheet: referenceSheet });
     const upper = token.toUpperCase();
     let node;
     if (token === "(") {
@@ -2019,10 +2241,12 @@ function parseFormula(expression, cache, active, id) {
       node = { error: upper };
     } else if (take(":")) {
       const end = tokens[index++];
-      node = end?.toUpperCase() === "#REF!" ? { error: "#REF!" } : { range: formulaRange(formulaReference(token), formulaReference(end ?? "")) };
+      node = end?.toUpperCase() === "#REF!" ? { error: "#REF!" } : { range: makeRange(formulaReference(token), formulaReference(end ?? "")) };
     } else if (cellReference.test(token)) {
       const first = formulaReference(token);
-      node = { range: formulaRange(first, first) };
+      node = { range: makeRange(first, first) };
+    } else if (qualified) {
+      node = { error: "#REF!" };
     } else if (numberPattern.test(token)) {
       node = { value: Number(token) };
     } else if (upper === "TRUE" || upper === "FALSE") {
@@ -2042,11 +2266,11 @@ function parseFormula(expression, cache, active, id) {
     }
     return left;
   }
-  function read(r, c) {
-    if (r > rows || c >= cols) return null;
+  function read(r, c, from) {
+    if (r > (from?.rows ?? rows) || c >= (from?.cols ?? cols)) return null;
     const address = colToName(c) + r;
-    if (mergeOwners.has(address) && mergeOwners.get(address) !== address) return null;
-    return getCellResult(address, cache, active);
+    if (!from && mergeOwners.has(address) && mergeOwners.get(address) !== address) return null;
+    return getCellResult(address, cache, active, from);
   }
   function checked(value) {
     if (value instanceof FormulaError) formulaError(value.message);
@@ -2061,7 +2285,7 @@ function parseFormula(expression, cache, active, id) {
   function readResult(node) {
     const range = rangeOf(node);
     if (range.r1 !== range.r2 || range.c1 !== range.c2) formulaError();
-    return read(range.r1, range.c1);
+    return read(range.r1, range.c1, range.sheet);
   }
   function evaluate(node) {
     if (!node) return null;
@@ -2089,8 +2313,8 @@ function parseFormula(expression, cache, active, id) {
     }
   }
   function* rangeValues(range) {
-    for (let r = range.r1; r <= Math.min(range.r2, rows); r++) {
-      for (let c = range.c1; c <= Math.min(range.c2, cols - 1); c++) yield read(r, c);
+    for (let r = range.r1; r <= Math.min(range.r2, range.sheet?.rows ?? rows); r++) {
+      for (let c = range.c1; c <= Math.min(range.c2, (range.sheet?.cols ?? cols) - 1); c++) yield read(r, c, range.sheet);
     }
   }
   function* inputs(nodes, ignoreReferenceErrors = false) {
@@ -2168,16 +2392,16 @@ function parseFormula(expression, cache, active, id) {
     if (multiple && testRanges.some(({ range }) => range.r2 - range.r1 + 1 !== height ||
         range.c2 - range.c1 + 1 !== width)) formulaError();
     const activeRanges = [target, ...testRanges.map(item => item.range)];
-    const visibleHeight = Math.min(height, Math.max(0, ...activeRanges.map(range => rows - range.r1 + 1)));
-    const visibleWidth = Math.min(width, Math.max(0, ...activeRanges.map(range => cols - range.c1)));
+    const visibleHeight = Math.min(height, Math.max(0, ...activeRanges.map(range => (range.sheet?.rows ?? rows) - range.r1 + 1)));
+    const visibleWidth = Math.min(width, Math.max(0, ...activeRanges.map(range => (range.sheet?.cols ?? cols) - range.c1)));
     let count = countOnly && testRanges.every(item => item.test(null)) ? height * width - visibleHeight * visibleWidth : 0;
     let sum = 0;
     for (let y = 0; y < visibleHeight; y++) {
       for (let x = 0; x < visibleWidth; x++) {
-        if (!testRanges.every(({ range, test }) => test(read(range.r1 + y, range.c1 + x)))) continue;
+        if (!testRanges.every(({ range, test }) => test(read(range.r1 + y, range.c1 + x, range.sheet)))) continue;
         if (countOnly) count++;
         else {
-          const value = checked(read(target.r1 + y, target.c1 + x));
+          const value = checked(read(target.r1 + y, target.c1 + x, target.sheet));
           if (typeof value === "number") {
             sum += value;
             count++;
@@ -2199,7 +2423,7 @@ function parseFormula(expression, cache, active, id) {
       vertical,
       size: vertical ? range.r2 - range.r1 + 1 : range.c2 - range.c1 + 1,
       visible: Math.max(0, vertical ? rows - range.r1 + 1 : cols - range.c1),
-      at: offset => read(range.r1 + (vertical ? offset : 0), range.c1 + (vertical ? 0 : offset))
+      at: offset => read(range.r1 + (vertical ? offset : 0), range.c1 + (vertical ? 0 : offset), range.sheet)
     };
   }
   function find(needle, list, mode, reverse = false, sorted = false) {
@@ -2239,7 +2463,7 @@ function parseFormula(expression, cache, active, id) {
       const row = horizontal ? 1 : Math.trunc(number(1, 0));
       const col = Math.trunc(number(horizontal ? 1 : 2, 1));
       if (row < 1 || col < 1 || range.r1 + row - 1 > range.r2 || range.c1 + col - 1 > range.c2) formulaError("#REF!");
-      return read(range.r1 + row - 1, range.c1 + col - 1) ?? 0;
+      return read(range.r1 + row - 1, range.c1 + col - 1, range.sheet) ?? 0;
     }
     if (nodes.length < 2) formulaError();
     const needle = at(0);
@@ -2255,7 +2479,7 @@ function parseFormula(expression, cache, active, id) {
       const list = vector(vertical ? { ...range, c2: range.c1 } : { ...range, r2: range.r1 });
       const offset = find(needle, list, sorted ? -1 : 2, false, sorted);
       if (offset < 0) formulaError("#N/A");
-      return read(range.r1 + (vertical ? offset : field), range.c1 + (vertical ? field : offset)) ?? 0;
+      return read(range.r1 + (vertical ? offset : field), range.c1 + (vertical ? field : offset), range.sheet) ?? 0;
     }
     const list = vector(range);
     if (name === "MATCH") {
@@ -2753,7 +2977,16 @@ function selectedCell() {
   return grid.querySelector('td[data-id="' + activeId + '"]');
 }
 
+function protectedSheetMessage() {
+  setStatus("This sheet is protected. Edit an unlocked cell.");
+}
+
+function isProtectedCell(id) {
+  return Boolean(sheetDetails.protected && sheetDetails.unlocked?.[mergeOwners.get(id) ?? id] !== true);
+}
+
 function writeCell(id, value) {
+  if (isProtectedCell(id)) return protectedSheetMessage();
   if (value) sheetData[id] = value.slice(0, MAX_CELL_TEXT);
   else delete sheetData[id];
 }
@@ -2859,6 +3092,16 @@ function updateFormattingControls(bounds, multiple) {
   byId("btn-del-row").disabled = !hasSheetSelection || Boolean(separate) || selectionAxis === "column";
   byId("btn-del-col").disabled = !hasSheetSelection || Boolean(separate) || selectionAxis === "row";
   for (const control of selectionControls) control.disabled = !hasSheetSelection;
+  const structuralControls = [btnMerge, mergeSelect, byId("btn-del-row"), byId("btn-del-col"),
+    byId("btn-add-row"), byId("btn-add-col"), ...selectionControls.filter(control => control !== fxInput &&
+      control.id !== "btn-sheet-copy" && control.id !== "btn-sheet-paste" && !formulaKeys.contains(control))];
+  for (const control of structuralControls) {
+    if (!control) continue;
+    if (sheetDetails.protected) control.disabled = true;
+    else if (control.id === "btn-add-row" || control.id === "btn-add-col") control.disabled = false;
+  }
+  fxInput.readOnly = !hasSheetSelection || isProtectedCell(activeId);
+  for (const button of formulaKeys.querySelectorAll("button")) button.disabled = fxInput.readOnly;
   byId("sheet-link-tool").textContent = sheetStyles[activeId]?.link && hasSheetSelection ? "Edit Link…" : "Add Link…";
   byId("sheet-clear-scope").querySelector('[value="contents"]').disabled = !hasSheetSelection;
   for (const option of byId("sheet-insert-select").querySelectorAll('option[value]:not([value=""])')) {
@@ -2982,6 +3225,9 @@ function refreshGrid() {
     td.style.fontWeight = style.bold ? "700" : "";
     td.style.fontSize = style.fontSize ? (style.fontSize * pointsToPixels) + "px" : "";
     td.style.fontStyle = style.italic ? "italic" : "";
+    td.style.fontFamily = style.fontFamily || "";
+    td.style.verticalAlign = style.vertical || (workbookSheets ? "bottom" : "");
+    td.setAttribute("aria-readonly", String(isProtectedCell(id)));
     td.style.textDecorationLine = style.underline ? "underline" : "";
     td.style.borderTop = style.bTop || "";
     td.style.borderBottom = style.bBottom || "";
@@ -3045,6 +3291,7 @@ function buildGrid() {
     th.dataset.index = c;
     th.textContent = colToName(c);
     th.title = "Select column " + th.textContent;
+    th.hidden = sheetDetails.hiddenColumns?.includes(c) || false;
     addSizeGrip(th);
     heading.append(th);
   }
@@ -3052,6 +3299,7 @@ function buildGrid() {
   const body = document.createElement("tbody");
   for (let r = 1; r <= rows; r++) {
     const row = body.insertRow();
+    row.hidden = sheetDetails.hiddenRows?.includes(r) || false;
     const th = document.createElement("th");
     th.scope = "row";
     th.dataset.axis = "row";
@@ -3068,6 +3316,7 @@ function buildGrid() {
       td.dataset.id = id;
       td.dataset.r = r;
       td.dataset.c = c;
+      td.hidden = sheetDetails.hiddenColumns?.includes(c) || false;
       td.style.padding = "0 6px";
       const m = mergedRanges[id];
       if (m) {
@@ -3077,6 +3326,7 @@ function buildGrid() {
     }
   }
   grid.replaceChildren(columns, header, body);
+  grid.classList.toggle("hide-grid-lines", Boolean(sheetDetails.hideGridLines));
   applyGridDimensions();
   refreshGrid();
   updateSelection();
@@ -3267,6 +3517,7 @@ function moveSelection(direction, extend = false) {
 
 function editCell(td, id, firstCharacter = null) {
   if (cellEditor) return;
+  if (isProtectedCell(id)) return protectedSheetMessage();
   const input = document.createElement("input");
   cellEditor = { id, input, finish };
   input.setAttribute("aria-label", "Edit cell " + id);
@@ -3310,8 +3561,10 @@ function clearSheetSelection() {
     ids.add(id);
     if (mergeOwners.has(id)) ids.add(mergeOwners.get(id));
   });
+  if ([...ids].some(isProtectedCell)) return protectedSheetMessage();
   for (const id of ids) {
     delete sheetData[id];
+    if (sheetDetails.protected) continue;
     if (!sheetStyles[id]) continue;
     delete sheetStyles[id].image;
     delete sheetStyles[id].link;
@@ -3408,6 +3661,7 @@ fxInput.addEventListener("blur", () => {
 });
 fxInput.addEventListener("paste", event => pasteRangeFromInput(event));
 fxInput.addEventListener("input", () => {
+  if (isProtectedCell(activeId)) { updateFormulaBar(); return protectedSheetMessage(); }
   if (formulaBarDraft || fxInput.value.startsWith("=") || sheetData[activeId]?.startsWith("=")) {
     formulaBarDraft = { id: activeId, value: fxInput.value };
     markFormulaPick();
@@ -3482,6 +3736,7 @@ formulaKeys.addEventListener("click", event => {
 });
 
 function applyMergeOption(mode) {
+  if (sheetDetails.protected) return protectedSheetMessage();
   if (!requireAdjacentHeaders("merge or unmerge")) return;
   const box = getBounds();
   if (mode === "merge-across" && box.c1 === box.c2) {
@@ -3524,6 +3779,7 @@ btnMerge.onclick = () => applyMergeOption(btnMerge.dataset.action);
 runOnChoice(mergeSelect, applyMergeOption);
 
 function growGrid(nextRows, nextCols) {
+  if (sheetDetails.protected) return protectedSheetMessage();
   nextRows = Math.min(nextRows, MAX_ROWS);
   nextCols = Math.min(nextCols, MAX_COLS);
   if (nextRows === rows && nextCols === cols) {
@@ -3613,6 +3869,7 @@ function updateStructuralReferences(value, key, change) {
 }
 
 function editSheetAxis(axis, placement = null) {
+  if (sheetDetails.protected) return protectedSheetMessage();
   if (currentMode !== "excel" || !requireAdjacentHeaders("insert or delete")) return;
   commitOpenCell();
   const [selectionFirst, selectionLast] = selectedAxisRange(axis);
@@ -3770,6 +4027,7 @@ function borderForSide(style, side) {
 }
 
 function makeSheetCopy(cut) {
+  if (cut && sheetDetails.protected) { protectedSheetMessage(); return null; }
   const bounds = getBounds();
   const separate = visibleHeaderSelection();
   const copyRows = selectionAxis === "row" ? separate : null;
@@ -4111,7 +4369,8 @@ function pasteSheetRange(content, mode = "all") {
   if (!singleCellCopy && !requireAdjacentHeaders("paste")) return;
   commitOpenCell();
   const { values, styles, merges, sourceRows, sourceColumns } = content;
-  const copyStyles = Boolean(styles) && mode !== "values";
+  if (sheetDetails.protected && (mode === "formatting" || content.cut)) return protectedSheetMessage();
+  const copyStyles = !sheetDetails.protected && Boolean(styles) && mode !== "values";
   const cellValues = mode === "all" && content.raw ? content.raw : values;
   const width = values.reduce((longest, line) => Math.max(longest, line.length), 0);
   const destination = getBounds();
@@ -4122,6 +4381,15 @@ function pasteSheetRange(content, mode = "all") {
   if (endRow > MAX_ROWS || endCol >= MAX_COLS) {
     setStatus("The pasted range exceeds the sheet size limit.");
     return;
+  }
+  if (sheetDetails.protected) {
+    if (endRow > rows || endCol >= cols) return protectedSheetMessage();
+    for (let y = r; y <= endRow; y++) {
+      for (let x = c; x <= endCol; x++) {
+        if (fillSelection ? !isSelectedSheetCell(y, x, destination) : x - c >= cellValues[y - r].length) continue;
+        if (isProtectedCell(colToName(x) + y)) return protectedSheetMessage();
+      }
+    }
   }
   if (cellValues.some(line => line.some(value => value.length > MAX_CELL_TEXT))) {
     setStatus("A clipboard cell exceeds the maximum text length.");
@@ -4139,6 +4407,7 @@ function pasteSheetRange(content, mode = "all") {
       replaceMerges.push(id);
     }
   }
+  if (sheetDetails.protected && replaceMerges.length) return protectedSheetMessage();
   hideSheetCopyOutline();
   const nextRow = Math.max(rows, endRow), nextCol = Math.max(cols, endCol + 1);
   const rebuild = nextRow !== rows || nextCol !== cols || replaceMerges.length || (copyStyles && mode === "all" && merges?.length);
@@ -4347,6 +4616,7 @@ for (const style of ["bold", "italic", "underline", "wrap", "fit"]) {
 }
 
 function applyCellFontSize(sizeFor, message) {
+  if (sheetDetails.protected) return protectedSheetMessage();
   forEachSelected(id => {
     const points = sizeFor(sheetStyles[id]?.fontSize ?? normalCellFontPoints);
     if (points) (sheetStyles[id] ??= {}).fontSize = points;
@@ -4454,6 +4724,7 @@ runOnChoice(byId("border-select"), type => {
 });
 
 function applyTableStyle({ headBg, headText, stripe }) {
+  if (sheetDetails.protected) return protectedSheetMessage();
   forEachSelected((id, r, _c, bounds) => {
     const style = sheetStyles[id] ??= {};
     const header = r === bounds.r1;
@@ -6126,7 +6397,7 @@ function axisSettings(axis) {
 }
 
 function sheetDimension(axis, index) {
-  return axisSettings(axis)[index] ?? dimensionLimits[axis].initial;
+  return axisSettings(axis)[index] ?? (axis === "row" ? sheetDetails.defaultRowHeight : sheetDetails.defaultColumnWidth) ?? dimensionLimits[axis].initial;
 }
 
 function clampDimension(axis, size) {
@@ -6158,7 +6429,7 @@ function applyGridDimensions(preview = null) {
   let total = 43;
   colgroup.firstElementChild.style.width = "43px";
   for (let c = 0; c < cols; c++) {
-    const width = displayedSize("column", c);
+    const width = sheetDetails.hiddenColumns?.includes(c) ? 0 : displayedSize("column", c);
     colgroup.children[c + 1].style.width = width + "px";
     total += width;
   }
@@ -6175,6 +6446,7 @@ function applyGridDimensions(preview = null) {
 }
 
 function applySheetDimensions(axis, first, last, size, editGroup = null) {
+  if (sheetDetails.protected) return protectedSheetMessage();
   const settings = axisSettings(axis);
   let changed = false;
   for (let i = first; i <= last; i++) {
@@ -6192,6 +6464,7 @@ function applySheetDimensions(axis, first, last, size, editGroup = null) {
 }
 
 function openSheetSizeDialog(axis) {
+  if (sheetDetails.protected) return protectedSheetMessage();
   if (currentMode !== "excel" || sheetSizeDialog.open || !requireAdjacentHeaders("resize together")) return;
   const [first, last] = selectedAxisRange(axis);
   const { min, max, label } = dimensionLimits[axis];
@@ -6274,6 +6547,7 @@ function fitVisibleCellText() {
 }
 
 function autoFitSheetAxis(axis, [first, last] = selectedAxisRange(axis)) {
+  if (sheetDetails.protected) return protectedSheetMessage();
   if (currentMode !== "excel" || cellSelection && !requireAdjacentHeaders("AutoFit")) return;
   const separate = selectionAxis === axis ? visibleHeaderSelection() : null;
   commitOpenCell();
@@ -6311,6 +6585,7 @@ function resizeHeaderRange(axis, index) {
 }
 
 function autoSumSelection() {
+  if (sheetDetails.protected) return protectedSheetMessage();
   if (currentMode !== "excel" || !hasSheetSelection || cellSelection && !requireAdjacentHeaders("use AutoSum")) return;
   commitOpenCell();
   const bounds = getBounds();
@@ -6375,7 +6650,7 @@ byId("btn-autosum").onclick = autoSumSelection;
 
 grid.addEventListener("pointerdown", event => {
   const grip = event.target.closest(".size-grip");
-  if (!grip || event.button !== 0 || sizeDrag) return;
+  if (!grip || event.button !== 0 || sizeDrag || sheetDetails.protected) return;
   event.preventDefault();
   commitOpenCell();
   stopSheetDrag();
@@ -6754,6 +7029,7 @@ function clearActiveEditor() {
   if (fileActionBusy) return;
   fileMenu.open = false;
   const isDoc = currentMode === "word";
+  if (!isDoc && sheetDetails.protected) return protectedSheetMessage();
   if (!confirm(isDoc ? "Clear the document?" : "Clear the spreadsheet?")) return;
   commitOpenCell();
   if (isDoc) {
@@ -7039,6 +7315,7 @@ async function openMarkdownFile(file, mode) {
     cols = table.width;
     const name = file.name.replace(/\.(?:md|markdown)$/i, "").trim();
     sheetName = cleanSheetName(name);
+    resetImportedWorkbook();
     sheetData = table.data;
     sheetStyles = table.styles;
     mergedRanges = Object.create(null);
@@ -7254,7 +7531,127 @@ byId("btn-download-markdown").onclick = byId("btn-markdown-download").onclick = 
 byId("btn-copy-markdown").onclick = copyMarkdown;
 byId("btn-save-as-markdown").onclick = () => showSaveAsDialog("markdown");
 
-function makeWorkbook() {
+async function makeWorkbook() {
+  if (!workbookSheets) return makeStandaloneWorkbook();
+  captureActiveWorkbookSheet();
+  if (!workbookSource) throw new Error("Reopen the original Excel file to export this workbook.");
+  const bytes = Uint8Array.from(atob(workbookSource), char => char.charCodeAt(0));
+  const original = await readXlsxWorkbook(new Blob([bytes]));
+  if (workbookSheets.length !== original.sheets.length) throw new Error("Worksheet structure has changed.");
+  const cache = new Map();
+  const edited = new Map();
+  for (const [index, sheet] of workbookSheets.entries()) {
+    const originalSheet = original.sheets[index];
+    const sameLayout = ["sheetName", "rows", "cols", "sheetStyles", "mergedRanges", "rowHeights", "columnWidths"]
+      .every(key => JSON.stringify(sheet[key]) === JSON.stringify(originalSheet[key]));
+    if (!sameLayout) {
+      if (workbookSheets.length === 1 && !originalSheet.details.protected) return makeStandaloneWorkbook();
+      throw new Error("Export supports cell edits in this workbook. Undo layout changes or save a Workspace copy.");
+    }
+    const addresses = new Set([...Object.keys(originalSheet.sheetData), ...Object.keys(sheet.sheetData)]);
+    const ids = [...addresses].filter(id => (originalSheet.sheetData[id] ?? "") !== (sheet.sheetData[id] ?? ""));
+    if (!ids.length) continue;
+    if (originalSheet.details.protected && ids.some(id => !originalSheet.details.unlocked[id])) {
+      throw new Error("The workbook has changes in locked cells. Reopen the original Excel file.");
+    }
+    const path = original.sheetPaths[index];
+    const worksheet = await original.part(path);
+    updateWorkbookCells(worksheet, ids, sheet, originalSheet, index === workbookSheetIndex ? null : sheet, cache);
+    edited.set(path, worksheet);
+  }
+  if (!edited.size) return new Blob([bytes], { type: XLSX_TYPE });
+
+  const workbook = await original.part(original.workbookPath);
+  const calc = xlsxChild(workbook, "calcPr");
+  if (calc) calc.setAttribute("fullCalcOnLoad", "1");
+  edited.set(original.workbookPath, workbook);
+  const relationsPath = xlsxRelationshipPath(original.workbookPath);
+  const relations = await original.part(relationsPath);
+  const chain = xlsxRelationships(relations).find(rel => rel.type === "calcChain");
+  const skip = new Set();
+  if (chain) {
+    const path = xlsxPartPath(original.workbookPath, chain.target);
+    skip.add(path);
+    const element = [...relations.children].find(node => node.getAttribute("Id") === chain.id);
+    element?.remove();
+    edited.set(relationsPath, relations);
+    const types = await original.part("[Content_Types].xml");
+    [...types.children].find(node => node.getAttribute("PartName") === "/" + path)?.remove();
+    edited.set("[Content_Types].xml", types);
+  }
+
+  const parts = Object.create(null);
+  const serializer = new XMLSerializer();
+  let total = 0;
+  for (const [name, entry] of original.part.entries) {
+    if (skip.has(name) || name.endsWith("/")) continue;
+    total += entry.size;
+    if (total > 48 * 1024 * 1024) throw new Error("The edited workbook is too large to export here.");
+    parts[name] = edited.has(name) ? XML_START + serializer.serializeToString(edited.get(name)) : await original.part(name, true);
+  }
+  return zipParts(parts, XLSX_TYPE);
+}
+
+function updateWorkbookCells(worksheet, ids, sheet, originalSheet, formulaSheet, cache) {
+  const data = xlsxChild(worksheet, "sheetData");
+  const document = worksheet.ownerDocument;
+  const namespace = worksheet.namespaceURI;
+  const rowMap = new Map(Array.from(data.children, row => [Number(row.getAttribute("r")), row]));
+  const cells = new Map();
+  for (const row of rowMap.values()) {
+    for (const cell of row.children) {
+      if (cell.localName !== "c") continue;
+      const id = cell.getAttribute("r");
+      cells.set(id, cell);
+      const formula = xlsxChild(cell, "f");
+      if (formula?.getAttribute("t") !== "shared") continue;
+      const expanded = originalSheet.sheetData[id];
+      if (!expanded?.startsWith("=")) continue;
+      for (const attribute of ["t", "ref", "si"]) formula.removeAttribute(attribute);
+      formula.textContent = expanded.slice(1);
+    }
+  }
+  for (const id of ids) {
+    const { r, c } = parseId(id);
+    let cell = cells.get(id);
+    if (!cell) {
+      let row = rowMap.get(r);
+      if (!row) {
+        row = document.createElementNS(namespace, "row");
+        row.setAttribute("r", r);
+        data.insertBefore(row, [...data.children].find(next => Number(next.getAttribute("r")) > r) || null);
+        rowMap.set(r, row);
+      }
+      cell = document.createElementNS(namespace, "c");
+      cell.setAttribute("r", id);
+      const before = [...row.children].find(next => next.localName !== "c" ||
+        (parseId(next.getAttribute("r") || "")?.c ?? -1) > c);
+      row.insertBefore(cell, before || null);
+    }
+    for (const child of [...cell.children]) if (["f", "v", "is"].includes(child.localName)) child.remove();
+    cell.removeAttribute("t");
+    const raw = sheet.sheetData[id] ?? "";
+    if (!raw) continue;
+    const formula = raw.startsWith("=") && raw.length > 1 ? excelFormulaSource(raw.slice(1)) : "";
+    const value = formula ? getCellResult(id, cache, new Set(), formulaSheet) : raw === "=" ? raw : literalValue(raw);
+    const xml = formulaCellXml("<c", value, formula, { "#CYCLE!": "#REF!", "#ERR": "#VALUE!" });
+    const content = new DOMParser().parseFromString(xml, "application/xml").documentElement;
+    const type = content.getAttribute("t");
+    if (type) cell.setAttribute("t", type);
+    const first = cell.firstChild;
+    function appendContent(node, parent, before = null) {
+      const copy = document.createElementNS(namespace, node.localName);
+      for (const attr of node.attributes) copy.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
+      if (node.children.length) {
+        for (const child of node.children) appendContent(child, copy);
+      } else copy.textContent = node.textContent;
+      parent.insertBefore(copy, before);
+    }
+    for (const child of content.children) appendContent(child, cell, first);
+  }
+}
+
+function makeStandaloneWorkbook() {
   const style = sheetStyleWriter();
   const cache = new Map();
   const sheetRows = [];
@@ -7319,7 +7716,7 @@ function makeWorkbook() {
   }, XLSX_TYPE);
 }
 
-// Read only the workbook, the first worksheet, and the supporting ZIP parts it uses.
+// Read local Excel packages without sending workbook data to a server.
 const MAX_XLSX_SIZE = 24 * 1024 * 1024;
 const MAX_OFFICE_PART_SIZE = 12 * 1024 * 1024;
 
@@ -7357,7 +7754,7 @@ function openOfficeArchive(buffer) {
     offset = nameEnd + zip.getUint16(offset + 30, true) + zip.getUint16(offset + 32, true);
   }
 
-  return async function readPart(name, binary = false) {
+  async function readPart(name, binary = false) {
     const entry = entries.get(name);
     if (!entry || entry.flags & 1 || entry.size > MAX_OFFICE_PART_SIZE
         || ![0, 8].includes(entry.method) || entry.local + 30 > zip.byteLength
@@ -7392,7 +7789,9 @@ function openOfficeArchive(buffer) {
     const doc = new DOMParser().parseFromString(xmlText, "application/xml");
     if (doc.getElementsByTagNameNS("*", "parsererror").length) throw new Error("Invalid Office XML");
     return doc.documentElement;
-  };
+  }
+  readPart.entries = entries;
+  return readPart;
 }
 
 function xlsxChild(node, name) {
@@ -7449,48 +7848,106 @@ function xlsxText(node) {
     child.localName === "t" ? child.textContent : child.localName === "r" ? xlsxChild(child, "t")?.textContent || "" : "").join("");
 }
 
-function xlsxColor(node) {
-  const hex = node?.getAttribute("rgb") || "";
-  return /^(?:[0-9a-f]{2})?[0-9a-f]{6}$/i.test(hex) ? "#" + hex.slice(-6) : "";
+const excelThemeOrder = ["lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
+const excelIndexedColors = (
+  "000000 FFFFFF FF0000 00FF00 0000FF FFFF00 FF00FF 00FFFF " +
+  "000000 FFFFFF FF0000 00FF00 0000FF FFFF00 FF00FF 00FFFF " +
+  "800000 008000 000080 808000 800080 008080 C0C0C0 808080 " +
+  "9999FF 993366 FFFFCC CCFFFF 660066 FF8080 0066CC CCCCFF " +
+  "000080 FF00FF FFFF00 00FFFF 800080 800000 008080 0000FF " +
+  "00CCFF CCFFFF CCFFCC FFFF99 99CCFF FF99CC CC99FF FFCC99 " +
+  "3366FF 33CCCC 99CC00 FFCC00 FF9900 FF6600 666699 969696 " +
+  "003366 339966 003300 333300 993300 993366 333399 333333"
+).split(" ");
+const excelBuiltInFormats = {
+  1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00", 9: "0%", 10: "0.00%", 11: "0.00E+00",
+  14: "m/d/yy", 15: "d-mmm-yy", 16: "d-mmm", 17: "mmm-yy", 18: "h:mm AM/PM",
+  19: "h:mm:ss AM/PM", 20: "h:mm", 21: "h:mm:ss", 22: "m/d/yy h:mm",
+  37: "#,##0;(#,##0)", 38: "#,##0;(#,##0)", 39: "#,##0.00;(#,##0.00)", 40: "#,##0.00;(#,##0.00)"
+};
+
+function tintXlsxRgb(rgb, tint) {
+  if (!tint) return rgb;
+  const channels = [0, 2, 4].map(i => parseInt(rgb.slice(i, i + 2), 16) / 255);
+  const min = Math.min(...channels), max = Math.max(...channels);
+  const light = (min + max) / 2;
+  const adjusted = tint < 0 ? light * (1 + tint) : light + (1 - light) * tint;
+  const delta = max - min;
+  const saturation = delta ? delta / (1 - Math.abs(2 * light - 1)) : 0;
+  const amplitude = (1 - Math.abs(2 * adjusted - 1)) * saturation / 2;
+  return channels.map(channel => {
+    const result = delta ? adjusted + amplitude * ((channel - min) * 2 / delta - 1) : adjusted;
+    return Math.round(result * 255).toString(16).padStart(2, "0");
+  }).join("");
 }
 
-function readXlsxStyles(root) {
+function xlsxColor(node, theme, indexed) {
+  if (!node) return "";
+  const themeKey = node.getAttribute("theme");
+  const index = node.getAttribute("indexed");
+  const rgb = node.getAttribute("rgb") || (themeKey !== null ? theme[Number(themeKey)] :
+    index !== null ? indexed[Number(index)] || (index === "64" ? "000000" : index === "65" ? "FFFFFF" : "") : "");
+  if (!/^(?:[0-9a-f]{2})?[0-9a-f]{6}$/i.test(rgb || "")) return "";
+  const tint = Number(node.getAttribute("tint"));
+  return "#" + tintXlsxRgb(rgb.slice(-6), Number.isFinite(tint) ? Math.max(-1, Math.min(1, tint)) : 0);
+}
+
+function readXlsxStyles(root, themeRoot) {
+  const scheme = xlsxChild(xlsxChild(themeRoot, "themeElements"), "clrScheme");
+  const theme = excelThemeOrder.map(name => {
+    const color = xlsxChild(scheme, name)?.firstElementChild;
+    return color?.getAttribute("lastClr") || color?.getAttribute("val") || "";
+  });
+  const indexedRoot = xlsxChild(xlsxChild(root, "colors"), "indexedColors");
+  const indexed = indexedRoot ? Array.from(indexedRoot.children, color => color.getAttribute("rgb")) : excelIndexedColors;
+  const color = node => xlsxColor(node, theme, indexed);
+  const customFormats = new Map(Array.from(xlsxChild(root, "numFmts")?.children || [], format =>
+    [Number(format.getAttribute("numFmtId")), format.getAttribute("formatCode")]));
   const fonts = xlsxChild(root, "fonts")?.children || [];
   const fills = xlsxChild(root, "fills")?.children || [];
   const borders = xlsxChild(root, "borders")?.children || [];
-  const records = xlsxChild(root, "cellXfs")?.children || [];
-  return Array.from(records, record => {
-    const fontId = Number(record.getAttribute("fontId"));
-    const font = fonts[fontId];
-    const fill = xlsxChild(fills[Number(record.getAttribute("fillId"))], "patternFill");
-    const borderset = borders[Number(record.getAttribute("borderId"))];
+  const baseStyles = xlsxChild(root, "cellStyleXfs")?.children || [];
+  return Array.from(xlsxChild(root, "cellXfs")?.children || [], record => {
+    const base = baseStyles[Number(record.getAttribute("xfId"))];
+    const attribute = name => record.getAttribute(name) ?? base?.getAttribute(name);
+    const font = fonts[Number(attribute("fontId"))];
+    const fill = xlsxChild(fills[Number(attribute("fillId"))], "patternFill");
+    const borderset = borders[Number(attribute("borderId"))];
     const on = name => {
       const property = xlsxChild(font, name);
       return Boolean(property && !["0", "false", "none"].includes(property.getAttribute("val")));
     };
-    const alignment = xlsxChild(record, "alignment");
-    const fontSize = Number(xlsxChild(font, "sz")?.getAttribute("val"));
+    const alignment = xlsxChild(record, "alignment") || xlsxChild(base, "alignment");
+    const protection = xlsxChild(record, "protection") || xlsxChild(base, "protection");
+    const format = Number(attribute("numFmtId"));
     const style = {
-      fontSize: fontId === 0 && fontSize === defaultXlsxFontPoints ? undefined : fontSize,
+      fontSize: Number(xlsxChild(font, "sz")?.getAttribute("val")),
+      fontFamily: xlsxChild(font, "name")?.getAttribute("val"),
       rotation: Number(alignment?.getAttribute("textRotation")),
       bold: on("b"), italic: on("i"), underline: on("u"),
       align: alignment?.getAttribute("horizontal"),
-      wrap: ["1", "true"].includes(alignment?.getAttribute("wrapText")),
-      fit: ["1", "true"].includes(alignment?.getAttribute("shrinkToFit"))
+      vertical: alignment?.getAttribute("vertical") === "center" ? "middle" : alignment?.getAttribute("vertical"),
+      wrap: xlsxTrue(alignment?.getAttribute("wrapText")),
+      fit: xlsxTrue(alignment?.getAttribute("shrinkToFit")),
+      numberFormat: customFormats.get(format) || excelBuiltInFormats[format],
+      fontColor: color(xlsxChild(font, "color"))
     };
-    const fontColor = xlsxColor(xlsxChild(font, "color"));
-    if (fontColor) style.fontColor = fontColor;
-    if (fill?.getAttribute("patternType") === "solid") style.bg = xlsxColor(xlsxChild(fill, "fgColor"));
+    if (fill?.getAttribute("patternType") === "solid") style.bg = color(xlsxChild(fill, "fgColor"));
     for (const side of ["top", "bottom", "left", "right"]) {
       const border = xlsxChild(borderset, side);
       const kind = border?.getAttribute("style");
       if (!kind || kind === "none") continue;
       const weight = ["thick", "double"].includes(kind) ? 3 : kind.startsWith("medium") ? 2 : 1;
+      const line = kind === "double" ? "double" : kind === "dotted" ? "dotted" : /dash/i.test(kind) ? "dashed" : "solid";
       const key = "b" + side[0].toUpperCase() + side.slice(1);
-      style[key] = weight + "px " + (kind === "double" ? "double" : "solid") + " " + (xlsxColor(xlsxChild(border, "color")) || "#264237");
+      style[key] = weight + "px " + line + " " + (color(xlsxChild(border, "color")) || "#000000");
     }
-    return { cellStyle: cleanStyle(style), format: Number(record.getAttribute("numFmtId")) };
+    return { cellStyle: cleanStyle(style), unlocked: ["0", "false"].includes(protection?.getAttribute("locked")) };
   });
+}
+
+function xlsxTrue(value) {
+  return value === "1" || value === "true";
 }
 
 function xlsxLiteral(text) {
@@ -7499,7 +7956,8 @@ function xlsxLiteral(text) {
 
 async function readXlsxWorkbook(file) {
   if (file.size > MAX_XLSX_SIZE) throw new Error("This Excel file exceeds the 24 MB import limit.");
-  const part = openOfficeArchive(await file.arrayBuffer());
+  const buffer = await file.arrayBuffer();
+  const part = openOfficeArchive(buffer);
   const rootRels = xlsxRelationships(await part("_rels/.rels"));
   const workbookRel = rootRels.find(rel => rel.type === "officeDocument");
   if (!workbookRel) throw new Error("Workbook relationship missing");
@@ -7507,23 +7965,52 @@ async function readXlsxWorkbook(file) {
   const workbook = await part(workbookPath);
   const rels = xlsxRelationships(await part(xlsxRelationshipPath(workbookPath)));
   const sheets = xlsxChild(workbook, "sheets");
-  const worksheets = Array.from(sheets?.children || []).map(sheet => ({
-    name: sheet.getAttribute("name"),
+  const worksheets = Array.from(sheets?.children || []).map((sheet, workbookIndex) => ({
+    workbookIndex, name: sheet.getAttribute("name"),
+    hidden: ["hidden", "veryHidden"].includes(sheet.getAttribute("state")),
     rel: rels.find(rel => rel.type === "worksheet" && rel.id === (sheet.getAttribute("r:id")
       || Array.from(sheet.attributes).find(attribute => attribute.localName === "id")?.value))
   })).filter(sheet => sheet.rel);
   if (!worksheets.length) throw new Error("No worksheet found");
-  const chosen = worksheets[0];
-  const shared = rels.find(rel => rel.type === "sharedStrings");
-  const styles = rels.find(rel => rel.type === "styles");
-  const worksheetPath = xlsxPartPath(workbookPath, chosen.rel.target);
-  const [worksheet, stringRoot, styleRoot] = await Promise.all([
-    part(worksheetPath),
-    shared ? part(xlsxPartPath(workbookPath, shared.target)) : null,
-    styles ? part(xlsxPartPath(workbookPath, styles.target)) : null
-  ]);
+  const partFor = type => {
+    const rel = rels.find(candidate => candidate.type === type);
+    return rel ? part(xlsxPartPath(workbookPath, rel.target)) : null;
+  };
+  const [stringRoot, styleRoot, themeRoot] = await Promise.all([partFor("sharedStrings"), partFor("styles"), partFor("theme")]);
   const strings = Array.from(stringRoot?.children || [], xlsxText);
-  const formats = readXlsxStyles(styleRoot);
+  const formats = readXlsxStyles(styleRoot, themeRoot);
+  const date1904 = xlsxTrue(xlsxChild(workbook, "workbookPr")?.getAttribute("date1904"));
+  const sheetsInOrder = [];
+  const sheetPaths = [];
+  for (const definition of worksheets) {
+    const path = xlsxPartPath(workbookPath, definition.rel.target);
+    sheetPaths.push(path);
+    sheetsInOrder.push(await readXlsxSheet(part, path, definition, strings, formats, date1904));
+  }
+  const activeTab = Number(xlsxChild(xlsxChild(workbook, "bookViews"), "workbookView")?.getAttribute("activeTab")) || 0;
+  let active = worksheets.findIndex(sheet => sheet.workbookIndex === activeTab && !sheet.hidden);
+  if (active < 0) {
+    active = sheetsInOrder.findIndex(sheet => !sheet.details.hidden);
+  }
+  if (active < 0) throw new Error("No visible worksheet found");
+  return { sheets: sheetsInOrder, active, buffer, part, workbookPath, sheetPaths };
+}
+
+async function readXlsxSheet(part, worksheetPath, definition, strings, formats, date1904) {
+  const worksheet = await part(worksheetPath);
+  const view = xlsxChild(xlsxChild(worksheet, "sheetViews"), "sheetView");
+  const sheetFormat = xlsxChild(worksheet, "sheetFormatPr");
+  const protection = xlsxChild(worksheet, "sheetProtection");
+  const details = {
+    hidden: definition.hidden, date1904, protected: xlsxTrue(protection?.getAttribute("sheet")),
+    activeCell: xlsxChild(view, "selection")?.getAttribute("activeCell"),
+    hideGridLines: view?.getAttribute("showGridLines") === "0",
+    unlocked: Object.create(null), savedResults: Object.create(null), hiddenRows: [], hiddenColumns: []
+  };
+  const defaultHeight = Number(sheetFormat?.getAttribute("defaultRowHeight"));
+  if (defaultHeight > 0) details.defaultRowHeight = defaultHeight * pointsToPixels;
+  const defaultWidth = Number(sheetFormat?.getAttribute("defaultColWidth"));
+  if (defaultWidth > 0) details.defaultColumnWidth = defaultWidth * excelDigitWidth;
   const gridData = xlsxChild(worksheet, "sheetData");
   const groups = new Map();
   for (const formula of gridData?.querySelectorAll('[t="shared"][si]') || []) {
@@ -7535,7 +8022,7 @@ async function readXlsxWorkbook(file) {
   }
 
   const model = {
-    version: 3, rows: DEFAULT_ROWS, cols: DEFAULT_COLS, wordHtml: "", sheetName: chosen.name,
+    version: 3, rows: DEFAULT_ROWS, cols: DEFAULT_COLS, wordHtml: "", sheetName: definition.name, details,
     sheetData: Object.create(null), sheetStyles: Object.create(null), mergedRanges: Object.create(null),
     rowHeights: Object.create(null), columnWidths: Object.create(null)
   };
@@ -7549,6 +8036,7 @@ async function readXlsxWorkbook(file) {
     if (row.localName !== "row") continue;
     lastRow = Number(row.getAttribute("r")) || lastRow + 1;
     const points = Number(row.getAttribute("ht"));
+    if (lastRow <= MAX_ROWS && xlsxTrue(row.getAttribute("hidden"))) details.hiddenRows.push(lastRow);
     if (Number.isInteger(lastRow) && lastRow >= 1 && lastRow <= MAX_ROWS && Number.isFinite(points) && points > 0) {
       model.rowHeights[lastRow] = clampDimension("row", points * 96 / 72);
       include(lastRow, 0);
@@ -7563,7 +8051,7 @@ async function readXlsxWorkbook(file) {
       const { r, c } = position;
       lastCol = c;
       const type = cell.getAttribute("t");
-      const { cellStyle: style, format } = formats[Number(cell.getAttribute("s")) || 0] || {};
+      const { cellStyle: style, unlocked } = formats[Number(cell.getAttribute("s") ?? row.getAttribute("s")) || 0] || {};
       const raw = xlsxChild(cell, "v")?.textContent ?? "";
       const formula = xlsxChild(cell, "f");
       const group = !formula?.textContent && formula?.getAttribute("t") === "shared" ? groups.get(formula.getAttribute("si")) : null;
@@ -7574,9 +8062,7 @@ async function readXlsxWorkbook(file) {
       else if (type === "inlineStr") value = xlsxLiteral(xlsxText(xlsxChild(cell, "is")));
       else if (type === "str") value = xlsxLiteral(raw);
       else if (type === "b") value = raw === "1" ? "TRUE" : "FALSE";
-      else if ((!type || type === "n") && [9, 10].includes(format) && raw && Number.isFinite(Number(raw))) {
-        value = String(Number((Number(raw) * 100).toPrecision(15))) + "%";
-      }
+      else if ((!type || type === "n") && raw && Number.isFinite(Number(raw))) value = String(Number(raw));
       if (r > MAX_ROWS || c >= MAX_COLS) {
         if (value) throw new Error(sizeError);
         continue;
@@ -7584,6 +8070,10 @@ async function readXlsxWorkbook(file) {
       if (value.length > MAX_CELL_TEXT) throw new Error("A cell in this worksheet exceeds the maximum text length.");
       const key = colToName(c) + r;
       if (value) model.sheetData[key] = value;
+      if (details.protected && unlocked) details.unlocked[key] = true;
+      if (formula && xlsxChild(cell, "v") && raw !== "") {
+        details.savedResults[key] = { formula: value, value: raw, type: ["str", "b", "e"].includes(type) ? type : "n" };
+      }
       if (style && Object.keys(style).length) model.sheetStyles[key] = style;
       if (value || style && Object.keys(style).length) include(r, c);
     }
@@ -7607,6 +8097,11 @@ async function readXlsxWorkbook(file) {
     const a = start && parseId(start), b = end && parseId(end);
     if (!a || !b || a.r < 1 || a.c < 0 || b.r < a.r || b.c < a.c) throw new Error("Invalid merged cells");
     if (b.r > MAX_ROWS || b.c >= MAX_COLS) throw new Error(sizeError);
+    const anchorStyle = model.sheetStyles[start] || {};
+    const endStyle = model.sheetStyles[end] || {};
+    if (!anchorStyle.bBottom && endStyle.bBottom) anchorStyle.bBottom = endStyle.bBottom;
+    if (!anchorStyle.bRight && endStyle.bRight) anchorStyle.bRight = endStyle.bRight;
+    if (Object.keys(anchorStyle).length) model.sheetStyles[start] = anchorStyle;
     model.mergedRanges[start] = { r1: a.r, r2: b.r, c1: a.c, c2: b.c, align: model.sheetStyles[start]?.align === "center" ? "center" : "left" };
     include(b.r, b.c);
   }
@@ -7614,10 +8109,13 @@ async function readXlsxWorkbook(file) {
     const first = Number(column.getAttribute("min"));
     const last = Number(column.getAttribute("max"));
     const width = Number(column.getAttribute("width"));
-    if (!Number.isInteger(first) || first < 1 || !Number.isInteger(last) || last < first || !Number.isFinite(width) || width <= 0) continue;
-    const limit = last > MAX_COLS ? model.cols : last;
+    if (!Number.isInteger(first) || first < 1 || !Number.isInteger(last) || last < first) continue;
+    const limit = Math.min(last, last > MAX_COLS ? Math.max(model.cols, first - 1) : MAX_COLS);
     const pixels = Math.floor((256 * width + Math.floor(128 / excelDigitWidth)) * excelDigitWidth / 256);
-    for (let col = first; col <= limit; col++) model.columnWidths[col - 1] = clampDimension("column", pixels);
+    for (let col = first; col <= limit; col++) {
+      if (width > 0) model.columnWidths[col - 1] = clampDimension("column", pixels);
+      if (xlsxTrue(column.getAttribute("hidden"))) details.hiddenColumns.push(col - 1);
+    }
     if (limit >= first) include(1, limit - 1);
   }
   for (const { row, column, picture } of await readSpreadsheetPictures(part, worksheetPath, worksheet)) {
@@ -7625,7 +8123,16 @@ async function readXlsxWorkbook(file) {
     (model.sheetStyles[id] ??= {}).image = picture;
     include(row, column);
   }
-  return { sheet: readWorkspace(model), worksheetCount: worksheets.length };
+  return readSheetState(model);
+}
+
+function xlsxBytesToBase64(bytes) {
+  if (typeof bytes.toBase64 === "function") return bytes.toBase64();
+  const chunks = [];
+  for (let offset = 0; offset < bytes.length; offset += 16384) {
+    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 16384)));
+  }
+  return btoa(chunks.join(""));
 }
 
 const excelFileInput = byId("excel-file-input");
@@ -7649,18 +8156,20 @@ excelFileInput.onchange = async () => {
       setStatus(/^(This Excel|This worksheet|A cell in this worksheet)/.test(message) ? message : "Could not open this Excel .xlsx workbook.");
       return;
     }
-    const { sheet, worksheetCount } = source;
-    if ((Object.keys(sheetData).length || Object.keys(sheetStyles).length || Object.keys(mergedRanges).length)
-        && !confirm("Replace the current spreadsheet with " + sheet.sheetName + "?")) return;
-    ({ rows, cols, sheetName, sheetData, sheetStyles, mergedRanges, rowHeights, columnWidths } = sheet);
+    if ((workbookSheets || sheetHasContent()) && !confirm("Replace the current spreadsheet with " + file.name + "?")) return;
+    const { sheets, active, buffer } = source;
+    workbookSheets = sheets;
+    workbookSheetIndex = active;
+    workbookSource = xlsxBytesToBase64(new Uint8Array(buffer));
+    useSheet(sheets[active]);
     mergeOwners.clear();
-    sheetClipboard = null;
-    invalidateSheetCopy();
-    selectCell(1, 0, false);
+    clearSheetCopy();
+    selectImportedCell();
+    resetSheetHistory();
     buildGrid();
+    excelWrap.scrollTo(0, 0);
     switchMode("excel", false);
-    setStatus("Opened " + sheetName + " from " + file.name + (worksheetCount > 1 ? " (first worksheet)." : "."));
-    saveSheetChange();
+    if (saveLocal()) setStatus("Opened " + file.name + " · " + sheets.length + (sheets.length === 1 ? " worksheet" : " worksheets"));
     excelWrap.focus({ preventScroll: true });
   } finally {
     setFileActionBusy(false);
@@ -8306,6 +8815,8 @@ function documentHasContent() {
 function startBlankEditor(mode) {
   if (currentMode !== mode) return;
   if (mode === "excel") {
+    const replacesWorkbook = Boolean(workbookSheets);
+    resetImportedWorkbook();
     rows = DEFAULT_ROWS;
     cols = DEFAULT_COLS;
     sheetName = DEFAULT_SHEET_NAME;
@@ -8318,7 +8829,9 @@ function startBlankEditor(mode) {
     clearSheetCopy();
     selectCell(1, 0, false);
     buildGrid();
-    saveSheetChange();
+    if (replacesWorkbook) { resetSheetHistory(); saveLocal(); }
+    else saveSheetChange();
+    renderWorkbookTabs();
     excelWrap.focus({ preventScroll: true });
     setStatus("New blank sheet.");
   } else if (blankDocumentWithUndo()) {
@@ -8337,7 +8850,7 @@ byId("btn-new-editor").onclick = () => {
     startBlankEditor(mode);
     return;
   }
-  const label = spreadsheet ? "sheet" : "document";
+  const label = spreadsheet ? workbookSheets ? "workbook" : "sheet" : "document";
   byId("new-editor-title").textContent = "Start a new " + label + "?";
   byId("new-editor-message").textContent = "This replaces the current " + label + " with a blank one.";
   byId("new-editor-confirm").textContent = spreadsheet ? "New Sheet" : "New Document";
@@ -8353,6 +8866,7 @@ let imageEditTarget = null;
 byId("btn-insert-image").onmousedown = event => event.preventDefault();
 byId("btn-insert-image").onclick = () => {
   if (fileActionBusy) return;
+  if (currentMode === "excel" && sheetDetails.protected) return protectedSheetMessage();
   fileMenu.open = false;
   commitOpenCell();
   if (currentMode === "excel" && !hasSheetSelection) {
@@ -8364,6 +8878,7 @@ byId("btn-insert-image").onclick = () => {
 };
 
 function insertSpreadsheetImage(id, image) {
+  if (sheetDetails.protected) return protectedSheetMessage();
   const { r, c } = parseId(id);
   const merge = mergedRanges[id];
   let width = 0, height = 0;
@@ -8585,7 +9100,7 @@ byId("btn-download-zip").onclick = async () => {
       "spreadsheet.md": makeMarkdown("excel"),
       "document.md": makeMarkdown("word")
     };
-    const [workbook, word] = await Promise.all([makeWorkbook().arrayBuffer(), makeWordDocument().arrayBuffer()]);
+    const [workbook, word] = await Promise.all([makeWorkbook().then(file => file.arrayBuffer()), makeWordDocument().arrayBuffer()]);
     parts["spreadsheet.xlsx"] = workbook;
     parts["document.docx"] = word;
     downloadFile(name, "application/zip", zipParts(parts, "application/zip"));
@@ -8597,9 +9112,18 @@ byId("btn-download-zip").onclick = async () => {
   }
 };
 
-byId("btn-xls").onclick = () => {
-  downloadFile("spreadsheet.xlsx", XLSX_TYPE, makeWorkbook());
-  setStatus("Excel workbook downloaded.");
+byId("btn-xls").onclick = async () => {
+  if (fileActionBusy) return;
+  commitOpenCell();
+  setFileActionBusy(true);
+  try {
+    downloadFile("spreadsheet.xlsx", XLSX_TYPE, await makeWorkbook());
+    setStatus("Excel workbook downloaded.");
+  } catch (error) {
+    setStatus(error.message || "Could not export this Excel workbook.");
+  } finally {
+    setFileActionBusy(false);
+  }
 };
 byId("btn-word").onclick = () => {
   downloadFile("document.docx", DOCX_TYPE, makeWordDocument());
@@ -10065,6 +10589,7 @@ function showLinkDialog(text, url, canPickPosition = false) {
 }
 
 function showOfficeLinkDialog(target = captureEditTarget()) {
+  if (target.mode === "excel" && sheetDetails.protected) return protectedSheetMessage();
   if (pdfLinkDialog.open || (target.mode === "excel" && !hasSheetSelection)) return;
   if (target.mode === "excel") commitOpenCell();
   const link = target.mode === "word" ? target.link || documentLinkAtRange(target.range) : null;
@@ -10076,6 +10601,7 @@ function showOfficeLinkDialog(target = captureEditTarget()) {
 
 function applyOfficeLink(target, href, label) {
   if (target.mode === "excel") {
+    if (sheetDetails.protected) return protectedSheetMessage();
     const { cell } = target;
     if (label !== target.text || !sheetData[cell]) {
       writeCell(cell, label.startsWith("=") || label.startsWith("'") || formulaErrors.has(label) ? "'" + label : label);
