@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v87-6">
+<meta name="office-lite-build" content="v88-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
@@ -397,7 +397,7 @@
 <body>
 <header class="topbar">
   <div class="brand"><span class="brand-mark" aria-hidden="true">OL</span>Office Lite <button id="app-version" class="brand-version" type="button" aria-haspopup="dialog"
-      aria-controls="app-update-dialog" aria-expanded="false" title="App updates">V.87</button></div>
+      aria-controls="app-update-dialog" aria-expanded="false" title="App updates">V.88</button></div>
   <div class="editor-controls">
     <div class="tabs" role="tablist" aria-label="Editor">
       <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap">Spreadsheet</button>
@@ -454,6 +454,7 @@
           <button id="btn-download-markdown" data-office-command>Download Markdown (.md)</button>
           <button id="btn-download-zip" data-office-command>Download as ZIP</button>
           <button id="btn-clear" data-office-command class="danger">Clear spreadsheet</button>
+          <button id="btn-welcome-install" type="button" aria-haspopup="dialog" aria-controls="welcome-page">Welcome &amp; install</button>
         </div>
       </details>
       <button id="quick-print" class="print-shortcut" type="button" aria-label="Print File" title="Print File (Ctrl+P)">
@@ -792,7 +793,7 @@
       <li><strong>PDF</strong><span>Read and annotate PDFs</span></li>
     </ul>
     <button id="welcome-go" class="primary" type="button" autofocus>Go to OfficeLite</button>
-    <p id="welcome-timer">Opening the editor in 5 seconds…</p>
+    <p id="welcome-timer">Opening the editor in 10 seconds…</p>
     <div class="welcome-actions" aria-label="OfficeLite actions" role="group">
       <button id="welcome-install" type="button">Install</button>
       <button id="welcome-share" type="button">Share</button>
@@ -13849,6 +13850,7 @@ restorePdfTabPreference();
   const trigger = byId("app-version");
   const welcome = byId("welcome-page");
   const welcomeGo = byId("welcome-go");
+  const installPage = new URLSearchParams(location.search).get("install") === "1";
   const welcomeInstall = byId("welcome-install");
   const installedLaunch = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
   const welcomeStatus = byId("welcome-status");
@@ -13879,6 +13881,12 @@ restorePdfTabPreference();
     byId("welcome-timer").hidden = true;
   }
 
+  function showWelcome(autoOpen) {
+    welcome.showModal();
+    byId("welcome-timer").hidden = !autoOpen;
+    if (autoOpen) welcomeTimer = setTimeout(openEditor, 10000);
+  }
+
   function openEditor() {
     if (welcome.open) welcome.close();
   }
@@ -13907,10 +13915,14 @@ restorePdfTabPreference();
 
   welcome.addEventListener("close", pauseWelcome);
   welcomeGo.addEventListener("click", openEditor);
+  byId("btn-welcome-install").addEventListener("click", () => {
+    fileMenu.open = false;
+    showWelcome(false);
+  });
   welcomeInstall.addEventListener("click", async () => {
     pauseWelcome();
     if (!installPrompt) {
-      setWelcomeStatus("Use your browser’s Install or Add to Home Screen command. If OfficeLite is already installed, open it from your apps.");
+      setWelcomeStatus("Look for Install or Add to Home Screen in your browser menu. If Chrome shows Open in app, use it to open your installed copy.");
       return;
     }
     const prompt = installPrompt;
@@ -13951,8 +13963,7 @@ restorePdfTabPreference();
     about.showModal();
   });
   byId("app-about-close").addEventListener("click", () => about.close());
-  welcome.showModal();
-  welcomeTimer = setTimeout(openEditor, 5000);
+  showWelcome(!installPage);
 
   try {
     automatic.checked = localStorage.getItem(preference) !== "off";
