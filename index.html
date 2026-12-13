@@ -231,8 +231,10 @@
   .workbook-tabs button { flex: none; padding: 4px 12px; }
   .workbook-tabs button[aria-current="true"] { font-weight: 700; border-color: #138067; }
   .workbook-actions, .view-zoom { display: flex; align-items: center; gap: 6px; }
-  .workbook-actions { flex: none; }
+  .workbook-actions { flex: none; flex-wrap: wrap; max-width: 100%; }
   .workbook-actions button { padding-inline: 8px; }
+  .protection-option { display: flex; align-items: flex-start; gap: 8px; margin-block: 12px; }
+  .protection-option input { accent-color: var(--accent); margin: 3px 0 0; }
   .view-zoom { flex: none; margin-inline-start: auto; color: var(--ink); }
   .view-zoom input { margin: 0; width: clamp(90px, 14vw, 155px); accent-color: var(--accent); cursor: pointer; }
   .view-zoom button { min-width: 54px; padding: 3px 5px; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -359,7 +361,7 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="brand-mark" aria-hidden="true">OL</span>Office Lite <span class="brand-version">V.84</span></div>
+  <div class="brand"><span class="brand-mark" aria-hidden="true">OL</span>Office Lite <span class="brand-version">V.85</span></div>
   <div class="editor-controls">
     <div class="tabs" role="tablist" aria-label="Editor">
       <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap">Spreadsheet</button>
@@ -727,12 +729,34 @@
   <div id="workbook-actions" class="workbook-actions" role="group" aria-label="Manage worksheets">
     <button id="add-worksheet" type="button" title="Add a blank worksheet to this workbook">Add Sheet</button>
     <button id="delete-worksheet" type="button">Delete Sheet</button>
+    <button id="protect-worksheet" type="button">Protect Sheet</button>
   </div>
   <span id="workbook-protection" class="workbook-protection"></span>
 </div>
 <div id="word-wrap" role="tabpanel" aria-labelledby="btn-mode-word" hidden>
   <div id="doc-page" contenteditable="true" role="textbox" aria-label="Document text" aria-multiline="true"><p><br></p></div>
 </div>
+
+<dialog id="sheet-protection-dialog" class="clipboard-dialog" aria-labelledby="sheet-protection-title">
+  <h2 id="sheet-protection-title">Protect Sheet</h2>
+  <p id="sheet-protection-description"></p>
+  <form id="sheet-protection-form" autocomplete="off">
+    <div id="sheet-password-row">
+      <label class="save-as-label" for="sheet-password">Password</label>
+      <input id="sheet-password" class="save-as-input" type="password" maxlength="255">
+    </div>
+    <div id="sheet-confirm-row">
+      <label class="save-as-label" for="sheet-password-confirm">Confirm password</label>
+      <input id="sheet-password-confirm" class="save-as-input" type="password" maxlength="255" autocomplete="new-password">
+      <label class="protection-option"><input id="sheet-hide-formulas" type="checkbox">Hide formulas in locked cells</label>
+    </div>
+    <p id="sheet-protection-message" role="status"></p>
+    <div class="dialog-actions">
+      <button id="sheet-protection-cancel" type="button">Cancel</button>
+      <button id="sheet-protection-confirm" type="submit" class="primary">Protect Sheet</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="cell-pick-dialog" class="clipboard-dialog" aria-labelledby="cell-pick-title">
   <h2 id="cell-pick-title">Pick Cell</h2>
@@ -933,6 +957,8 @@
   <button type="button" role="menuitem" data-pdf-edit="pdf-clear-selection" data-pdf-label tabindex="-1" hidden>Clear selected content</button>
   <button type="button" role="menuitem" data-pdf-edit="pdf-cancel-text" tabindex="-1" hidden>Deselect</button>
   <button type="button" role="menuitem" data-edit="clear" tabindex="-1"><span id="edit-clear-label">Clear contents</span><span class="shortcut" aria-hidden="true">Delete</span></button>
+  <button type="button" role="menuitem" data-edit="lock-cells" tabindex="-1" hidden>Lock Cells</button>
+  <button type="button" role="menuitem" data-edit="unlock-cells" tabindex="-1" hidden>Unlock Cells</button>
   <button type="button" role="menuitem" data-edit="size-rows" tabindex="-1" hidden>Row height…</button>
   <button type="button" role="menuitem" data-edit="size-columns" tabindex="-1" hidden>Column width…</button>
   <button type="button" role="menuitem" data-edit="insert-row-above" tabindex="-1" hidden>Insert row above</button>
@@ -1519,18 +1545,33 @@ function cleanSheetName(name) {
     && !name.startsWith("'") && !name.endsWith("'") ? name : DEFAULT_SHEET_NAME;
 }
 
+const sheetProtectionAttributes = ["password", "algorithmName", "hashValue", "saltValue", "spinCount",
+  "sheet", "objects", "scenarios", "formatCells", "formatColumns", "formatRows", "insertColumns", "insertRows",
+  "insertHyperlinks", "deleteColumns", "deleteRows", "selectLockedCells", "sort", "autoFilter", "pivotTables", "selectUnlockedCells"];
+
+function cleanSheetProtection(value) {
+  return Object.fromEntries(sheetProtectionAttributes.filter(key => typeof value[key] === "string" && value[key].length <= 90000)
+    .map(key => [key, value[key]]));
+}
+
+function cleanProtectedCells(value) {
+  return Object.assign(Object.create(null), Object.fromEntries(Object.entries(value ?? {})
+    .filter(([id, flag]) => /^[A-Z]{1,3}[1-9][0-9]{0,2}$/.test(id) && flag === true)));
+}
+
 function cleanSheetDetails(details) {
   if (!isRecord(details)) return {};
   const clean = {
     hidden: details.hidden === true,
     protected: details.protected === true,
     date1904: details.date1904 === true,
-    unlocked: Object.create(null),
+    unlocked: cleanProtectedCells(details.unlocked),
+    hiddenFormulas: cleanProtectedCells(details.hiddenFormulas),
     savedResults: Object.create(null)
   };
-  for (const [id, flag] of Object.entries(details.unlocked ?? {})) {
-    if (/^[A-Z]{1,3}[1-9][0-9]{0,2}$/.test(id) && flag === true) clean.unlocked[id] = true;
-  }
+  if (isRecord(details.protection)) clean.protection = cleanSheetProtection(details.protection);
+  if (details.protectionEdited === true) clean.protectionEdited = true;
+  if (details.hideProtectedFormulas === true) clean.hideProtectedFormulas = true;
   for (const [id, result] of Object.entries(details.savedResults ?? {})) {
     if (/^[A-Z]{1,3}[1-9][0-9]{0,2}$/.test(id) && isRecord(result) &&
         typeof result.formula === "string" && typeof result.value === "string" &&
@@ -1596,6 +1637,9 @@ function updateWorksheetActions() {
   const visibleSheets = workbookSheets?.filter(sheet => !sheet.details?.hidden).length ?? 1;
   const add = byId("add-worksheet");
   const remove = byId("delete-worksheet");
+  const protect = byId("protect-worksheet");
+  protect.textContent = sheetDetails.protected ? "Unprotect Sheet" : "Protect Sheet";
+  protect.disabled = fileActionBusy;
   add.disabled = fileActionBusy || workbookStructureLocked;
   remove.disabled = add.disabled || visibleSheets < 2;
   add.title = workbookStructureLocked ? "This workbook’s structure is protected." : "Add a blank worksheet to this workbook";
@@ -2804,9 +2848,11 @@ let previousEditGroup = null;
 let formulaEditGroup = null;
 let formulaBarDraft = null;
 
-function snapshotSheet(model = { rows, cols, sheetName, sheetData, sheetStyles, mergedRanges, rowHeights, columnWidths }) {
+function snapshotSheet(model = activeSheetModel()) {
   const { rows, cols, sheetName, sheetData, sheetStyles, mergedRanges, rowHeights, columnWidths } = model;
-  return JSON.stringify({ rows, cols, sheetName, sheetData, sheetStyles, mergedRanges, rowHeights, columnWidths });
+  const { unlocked = {}, hiddenFormulas = {} } = model.details ?? {};
+  const details = Object.keys(unlocked).length || Object.keys(hiddenFormulas).length ? { unlocked, hiddenFormulas } : undefined;
+  return JSON.stringify({ rows, cols, sheetName, sheetData, sheetStyles, mergedRanges, rowHeights, columnWidths, details });
 }
 
 const sheetHistoryKey = "office_lite_sheet_history";
@@ -2920,6 +2966,8 @@ function stepSheetHistory(redo = false) {
   sheetData = Object.assign(Object.create(null), state.sheetData);
   sheetStyles = Object.assign(Object.create(null), state.sheetStyles);
   mergedRanges = Object.assign(Object.create(null), state.mergedRanges);
+  sheetDetails.unlocked = cleanProtectedCells(state.details?.unlocked);
+  sheetDetails.hiddenFormulas = cleanProtectedCells(state.details?.hiddenFormulas);
   if (rows !== oldRows || cols !== oldCols || JSON.stringify(mergedRanges) !== oldMerges) {
     const { r, c } = parseId(activeId);
     mergeOwners.clear();
@@ -3155,6 +3203,11 @@ function isProtectedCell(id) {
   return Boolean(sheetDetails.protected && sheetDetails.unlocked?.[mergeOwners.get(id) ?? id] !== true);
 }
 
+function isHiddenFormula(id) {
+  return isProtectedCell(id) && (sheetDetails.hideProtectedFormulas || sheetDetails.hiddenFormulas?.[id]) &&
+    sheetData[id]?.startsWith("=");
+}
+
 function writeCell(id, value) {
   if (isProtectedCell(id)) return protectedSheetMessage();
   if (value) sheetData[id] = value.slice(0, MAX_CELL_TEXT);
@@ -3347,7 +3400,9 @@ function updateFormulaBar(editing = document.activeElement === fxInput) {
   const showRange = multiple && !editing && selectionHasNumbers;
   const shownId = multiple && !editing ? firstSelectedId : activeId;
   const cellValue = formulaBarDraft?.id === shownId ? formulaBarDraft.value : sheetData[shownId] ?? "";
-  const value = !hasSheetSelection ? "" : showRange ? address : cellValue;
+  const hidden = isHiddenFormula(shownId);
+  const value = !hasSheetSelection || hidden ? "" : showRange ? address : cellValue;
+  fxInput.placeholder = hidden ? "Formula hidden by sheet protection" : "Enter a value or formula";
   if (fxInput.value !== value) fxInput.value = value;
   fxInput.classList.toggle("range-preview", showRange);
   const sourceButton = byId("btn-formula-source");
@@ -4133,6 +4188,15 @@ function editSheetAxis(axis, placement = null) {
   sheetData = nextData;
   sheetStyles = nextStyles;
   mergedRanges = nextMerges;
+  for (const key of ["unlocked", "hiddenFormulas"]) {
+    if (!sheetDetails[key]) continue;
+    const moved = Object.create(null);
+    for (const address of Object.keys(sheetDetails[key])) {
+      const id = destination(address);
+      if (id) moved[id] = true;
+    }
+    sheetDetails[key] = moved;
+  }
   mergeOwners.clear();
   sheetClipboard = null;
   invalidateSheetCopy();
@@ -4263,7 +4327,10 @@ function makeSheetCopy(cut) {
       const value = covered ? "" : getCellValue(id, cache);
       const display = covered ? "" : cellDisplayText(id, value);
       line.push(display);
-      cellSources.push(covered && !copiedMerges.has(owner) ? "" : sheetData[id] ?? "");
+      const source = isHiddenFormula(id) ? getCellResult(id, cache, new Set()) : undefined;
+      const copiedValue = source === undefined ? sheetData[id] ?? "" : typeof source === "string" ? xlsxLiteral(source) :
+        source instanceof FormulaError ? source.message : formulaText(source);
+      cellSources.push(covered && !copiedMerges.has(owner) ? "" : copiedValue);
       cellStyles.push(style ? { ...style } : null);
       if (covered && copiedMerges.has(owner)) continue;
       const merge = copiedMerges.get(id);
@@ -5030,6 +5097,11 @@ function openEditMenu(x, y, target, trigger = null) {
     button.hidden = !button.dataset.edit;
     if (button.hidden) continue;
     const action = button.dataset.edit;
+    if (action === "lock-cells" || action === "unlock-cells") {
+      button.hidden = doc;
+      button.disabled = !hasSheetSelection || Boolean(sheetDetails.protected) || fileActionBusy;
+      continue;
+    }
     if (action === "link" || action === "open-link") {
       const href = editTargetLink(target);
       button.hidden = action === "open-link" && !href;
@@ -5399,7 +5471,8 @@ editMenu.addEventListener("click", event => {
     if (target.mode === "excel") selectSheetScope(scope);
     else selectDocumentScope(scope);
   } else if (target.mode === "excel") {
-    if (action === "clear") clearSheetSelection();
+    if (action === "lock-cells" || action === "unlock-cells") changeSelectedCellLocks(action === "unlock-cells");
+    else if (action === "clear") clearSheetSelection();
     else if (action.startsWith("insert-")) insertSheetAxis(action.slice("insert-".length));
     else if (action === "delete-rows") editSheetAxis("row");
     else if (action === "delete-columns") editSheetAxis("column");
@@ -7394,11 +7467,17 @@ function sheetStyleWriter() {
         + '"/></' + side + '>' : '<' + side + '/>';
     });
     const border = indexOf(borders, '<border>' + sides.join("") + '<diagonal/></border>');
-    if (!font && !fill && !border && !alignment && !format) return 0;
+    const unlocked = model.details?.unlocked?.[id] === true;
+    const hidden = shouldHideExportedFormula(model, id);
+    if (!font && !fill && !border && !alignment && !format && !unlocked && !hidden) return 0;
+    const protection = unlocked || hidden;
+    const children = (alignment ? '<alignment' + alignment + '/>' : '') +
+      (protection ? '<protection locked="' + (unlocked ? 0 : 1) + '" hidden="' + (hidden ? 1 : 0) + '"/>' : '');
     return indexOf(formats, '<xf numFmtId="' + format + '" fontId="' + font + '" fillId="' + fill + '" borderId="' + border + '" xfId="0"'
       + (format ? ' applyNumberFormat="1"' : '') + (font ? ' applyFont="1"' : '')
       + (fill ? ' applyFill="1"' : '') + (border ? ' applyBorder="1"' : '')
-      + (alignment ? ' applyAlignment="1"><alignment' + alignment + '/></xf>' : '/>'));
+      + (alignment ? ' applyAlignment="1"' : '') + (protection ? ' applyProtection="1"' : '')
+      + (children ? '>' + children + '</xf>' : '/>'));
   }
   const collection = (name, records) => '<' + name + ' count="' + records.length + '">' + records.join("") + '</' + name + '>';
   function toXml() {
@@ -7749,6 +7828,7 @@ async function makeWorkbook() {
   const removedNames = new Set(removed.map(sheet => sheet.sheetName.toUpperCase()));
   const cache = new Map();
   const edited = new Map();
+  const changedCellLocks = [];
   for (const [index, sheet] of workbookSheets.entries()) {
     const sourceIndex = originalIndex.get(sheet.sheetName);
     if (sourceIndex === undefined) continue;
@@ -7761,14 +7841,33 @@ async function makeWorkbook() {
     }
     const addresses = new Set([...Object.keys(originalSheet.sheetData), ...Object.keys(sheet.sheetData)]);
     const ids = [...addresses].filter(id => (originalSheet.sheetData[id] ?? "") !== (sheet.sheetData[id] ?? ""));
-    if (!ids.length) continue;
-    if (originalSheet.details.protected && ids.some(id => !originalSheet.details.unlocked[id] &&
+    const protectionChanged = sheet.details.protectionEdited === true;
+    const previousLocks = originalSheet.details.unlocked ?? {};
+    const currentLocks = sheet.details.protection ? sheet.details.unlocked ?? {} : previousLocks;
+    const lockAddresses = new Set([...Object.keys(previousLocks), ...Object.keys(currentLocks)]);
+    if (sheet.details.hideProtectedFormulas) {
+      for (const [address, raw] of Object.entries(sheet.sheetData)) if (raw.startsWith("=")) lockAddresses.add(address);
+    }
+    const lockEdits = sheet.details.protection ? [...lockAddresses].filter(id =>
+      Boolean(previousLocks[id]) !== Boolean(currentLocks[id]) ||
+      shouldHideExportedFormula(sheet, id) !== shouldHideExportedFormula(originalSheet, id)) : [];
+    if (!ids.length && !protectionChanged && !lockEdits.length) continue;
+    if (originalSheet.details.protected && !protectionChanged && ids.some(id => !originalSheet.details.unlocked[id] &&
         withoutWorksheetReferences(originalSheet.sheetData[id], removedNames) !== sheet.sheetData[id])) {
       throw new Error("The workbook has changes in locked cells. Reopen the original Excel file.");
     }
     const path = original.sheetPaths[sourceIndex];
     const worksheet = await original.part(path);
-    updateWorkbookCells(worksheet, ids, sheet, originalSheet, index === workbookSheetIndex ? null : sheet, cache);
+    const model = index === workbookSheetIndex ? null : sheet;
+    if (ids.length) updateWorkbookCells(worksheet, ids, sheet, originalSheet, model, cache);
+    if (protectionChanged) writeImportedSheetProtection(worksheet, sheet.details);
+    if (lockEdits.length) {
+      const storedCells = new Set(Array.from(xlsxChild(worksheet, "sheetData").querySelectorAll("c[r]"),
+        cell => cell.getAttribute("r")));
+      const missing = lockEdits.filter(id => !storedCells.has(id));
+      if (missing.length) updateWorkbookCells(worksheet, missing, sheet, originalSheet, model, cache);
+      changedCellLocks.push({ worksheet, sheet, addresses: new Set(lockEdits) });
+    }
     edited.set(path, worksheet);
   }
   if (!edited.size && !structureChanged) return new Blob([bytes], { type: XLSX_TYPE });
@@ -7786,6 +7885,9 @@ async function makeWorkbook() {
   if (structureChanged) {
     await applyWorksheetStructure({ original, workbook, relations, types, added, removed, edited, newParts, skip, cache });
   }
+  if (changedCellLocks.length) {
+    await writeImportedCellLocks(original, relations, types, edited, newParts, changedCellLocks);
+  }
   if (chain) {
     const path = xlsxPartPath(original.workbookPath, chain.target);
     skip.add(path);
@@ -7794,7 +7896,7 @@ async function makeWorkbook() {
     edited.set(relationsPath, relations);
     removeWorkbookContentType(types, path);
   }
-  if (structureChanged || chain) {
+  if (structureChanged || chain || changedCellLocks.length) {
     edited.set(relationsPath, relations);
     edited.set("[Content_Types].xml", types);
   }
@@ -7809,6 +7911,74 @@ async function makeWorkbook() {
     parts[name] = edited.has(name) ? XML_START + serializer.serializeToString(edited.get(name)) : await original.part(name, true);
   }
   return zipParts(parts, XLSX_TYPE);
+}
+
+function shouldHideExportedFormula(sheet, id) {
+  const { unlocked, hiddenFormulas, protected: locked, hideProtectedFormulas } = sheet.details ?? {};
+  return Boolean(hiddenFormulas?.[id] || (locked && hideProtectedFormulas && !unlocked?.[id] &&
+    sheet.sheetData[id]?.startsWith("=")));
+}
+
+function writeImportedSheetProtection(worksheet, details) {
+  const previous = xlsxChild(worksheet, "sheetProtection");
+  if (!details.protected) { previous?.remove(); return; }
+  const element = previous || worksheet.ownerDocument.createElementNS(worksheet.namespaceURI, "sheetProtection");
+  for (const attr of [...element.attributes]) if (sheetProtectionAttributes.includes(attr.name)) element.removeAttribute(attr.name);
+  for (const [key, value] of Object.entries(details.protection ?? {})) element.setAttribute(key, value);
+  element.setAttribute("sheet", "1");
+  if (!previous) {
+    const before = [...worksheet.children].find(child => !["sheetPr", "dimension", "sheetViews", "sheetFormatPr",
+      "cols", "sheetData", "sheetCalcPr"].includes(child.localName));
+    worksheet.insertBefore(element, before || null);
+  }
+}
+
+async function writeImportedCellLocks(original, relations, types, edited, newParts, targets) {
+  const parser = new DOMParser();
+  const existing = xlsxRelationships(relations).find(rel => rel.type === "styles");
+  const path = existing ? xlsxPartPath(original.workbookPath, existing.target) : "xl/officeLiteStyles.xml";
+  const isExistingPart = original.part.entries.has(path);
+  const stylesheet = edited.get(path) || (isExistingPart ? await original.part(path) :
+    parser.parseFromString(newParts[path] ?? sheetStyleWriter().toXml(), "application/xml").documentElement);
+  if (!existing) {
+    const ids = new Set([...relations.children].map(node => node.getAttribute("Id")));
+    let number = 1;
+    while (ids.has("rIdOfficeLiteStyles" + number)) number++;
+    addWorkbookXmlElement(relations, "Relationship", { Id: "rIdOfficeLiteStyles" + number,
+      Type: REL_NS + "/styles", Target: "/" + path });
+    addWorkbookXmlElement(types, "Override", { PartName: "/" + path, ContentType: xlsxStyleType });
+  }
+  const formats = xlsxChild(stylesheet, "cellXfs");
+  if (!formats?.children.length) throw new Error("Could not preserve the workbook’s cell styles.");
+  const sourceFormats = [...formats.children];
+  const newFormats = new Map();
+  for (const { worksheet, sheet, addresses } of targets) {
+    for (const cell of xlsxChild(worksheet, "sheetData").querySelectorAll("c[r]")) {
+      const address = cell.getAttribute("r");
+      if (!addresses.has(address)) continue;
+      const base = Number(cell.getAttribute("s") ?? cell.parentElement.getAttribute("s") ?? 0);
+      const unlocked = sheet.details.unlocked?.[address] === true;
+      const hidden = shouldHideExportedFormula(sheet, address);
+      const key = base + ":" + unlocked + ":" + hidden;
+      if (!newFormats.has(key)) {
+        const record = (sourceFormats[base] || sourceFormats[0]).cloneNode(true);
+        let protection = xlsxChild(record, "protection");
+        if (!protection) {
+          protection = record.ownerDocument.createElementNS(record.namespaceURI, "protection");
+          record.insertBefore(protection, xlsxChild(record, "extLst") || null);
+        }
+        record.setAttribute("applyProtection", "1");
+        protection.setAttribute("locked", unlocked ? "0" : "1");
+        protection.setAttribute("hidden", hidden ? "1" : "0");
+        newFormats.set(key, formats.childElementCount);
+        formats.append(record);
+      }
+      cell.setAttribute("s", String(newFormats.get(key)));
+    }
+  }
+  formats.setAttribute("count", formats.childElementCount);
+  if (isExistingPart) edited.set(path, stylesheet);
+  else newParts[path] = XML_START + new XMLSerializer().serializeToString(stylesheet);
 }
 
 function addWorkbookXmlElement(parent, name, attributes) {
@@ -8009,7 +8179,8 @@ function writeWorksheet(model, style, number, worksheetPath, cache) {
       const id = colToName(c) + r;
       const covered = coveredCells.has(id);
       const raw = covered ? "" : sheetData[id] ?? "";
-      const styled = raw || sheetStyles[id] || mergedRanges[id] ? style.styleId(id, model) : 0;
+      const styled = raw || sheetStyles[id] || mergedRanges[id] || model.details?.unlocked?.[id] ||
+        model.details?.hiddenFormulas?.[id] ? style.styleId(id, model) : 0;
       if (!raw && !styled) continue;
       const link = covered ? "" : sheetStyles[id]?.link;
       if (link && (raw || sheetStyles[id]?.image)) {
@@ -8044,11 +8215,14 @@ function writeWorksheet(model, style, number, worksheetPath, cache) {
   const sheetRels = worksheetRels.length ? { [xlsxRelationshipPath(worksheetPath)]: relationships(worksheetRels) } : {};
   const height = model.details?.defaultRowHeight ?? dimensionLimits.row.initial;
   const width = model.details?.defaultColumnWidth ?? dimensionLimits.column.initial;
+  const protection = model.details?.protected ? '<sheetProtection' +
+    Object.entries({ ...model.details.protection, sheet: "1" }).map(([name, value]) =>
+      ' ' + name + '="' + xml(value) + '"').join("") + '/>' : "";
   return {
     xml: XML_START + '<worksheet xmlns="' + SHEET_NS + '" xmlns:r="' + REL_NS +
       '"><sheetFormatPr defaultRowHeight="' + (height * 72 / 96) + '" defaultColWidth="' +
       (width / excelDigitWidth) + '"/>' + columnsXml + '<sheetData>'
-      + sheetRows.join("") + '</sheetData>' + mergeXml + hyperlinkXml + pictures.drawing + '</worksheet>',
+      + sheetRows.join("") + '</sheetData>' + protection + mergeXml + hyperlinkXml + pictures.drawing + '</worksheet>',
     parts: { ...pictures.parts, ...sheetRels },
     types: pictures.types
   };
@@ -8309,7 +8483,8 @@ function readXlsxStyles(root, themeRoot) {
       const key = "b" + side[0].toUpperCase() + side.slice(1);
       style[key] = weight + "px " + line + " " + (color(xlsxChild(border, "color")) || "#000000");
     }
-    return { cellStyle: cleanStyle(style), unlocked: ["0", "false"].includes(protection?.getAttribute("locked")) };
+    return { cellStyle: cleanStyle(style), unlocked: ["0", "false"].includes(protection?.getAttribute("locked")),
+      hiddenFormula: xlsxTrue(protection?.getAttribute("hidden")) };
   });
 }
 
@@ -8371,6 +8546,8 @@ async function readXlsxSheet(part, worksheetPath, definition, strings, formats, 
   const protection = xlsxChild(worksheet, "sheetProtection");
   const details = {
     hidden: definition.hidden, date1904, protected: xlsxTrue(protection?.getAttribute("sheet")),
+    protection: cleanSheetProtection(Object.fromEntries(Array.from(protection?.attributes ?? [], attr => [attr.name, attr.value]))),
+    hiddenFormulas: Object.create(null),
     activeCell: xlsxChild(view, "selection")?.getAttribute("activeCell"),
     hideGridLines: view?.getAttribute("showGridLines") === "0",
     unlocked: Object.create(null), savedResults: Object.create(null), hiddenRows: [], hiddenColumns: []
@@ -8419,7 +8596,7 @@ async function readXlsxSheet(part, worksheetPath, definition, strings, formats, 
       const { r, c } = position;
       lastCol = c;
       const type = cell.getAttribute("t");
-      const { cellStyle: style, unlocked } = formats[Number(cell.getAttribute("s") ?? row.getAttribute("s")) || 0] || {};
+      const { cellStyle: style, unlocked, hiddenFormula } = formats[Number(cell.getAttribute("s") ?? row.getAttribute("s")) || 0] || {};
       const raw = xlsxChild(cell, "v")?.textContent ?? "";
       const formula = xlsxChild(cell, "f");
       const group = !formula?.textContent && formula?.getAttribute("t") === "shared" ? groups.get(formula.getAttribute("si")) : null;
@@ -8438,7 +8615,8 @@ async function readXlsxSheet(part, worksheetPath, definition, strings, formats, 
       if (value.length > MAX_CELL_TEXT) throw new Error("A cell in this worksheet exceeds the maximum text length.");
       const key = colToName(c) + r;
       if (value) model.sheetData[key] = value;
-      if (details.protected && unlocked) details.unlocked[key] = true;
+      if (unlocked) details.unlocked[key] = true;
+      if (hiddenFormula) details.hiddenFormulas[key] = true;
       if (formula && xlsxChild(cell, "v") && raw !== "") {
         details.savedResults[key] = { formula: value, value: raw, type: ["str", "b", "e"].includes(type) ? type : "n" };
       }
@@ -8502,6 +8680,197 @@ function xlsxBytesToBase64(bytes) {
   }
   return btoa(chunks.join(""));
 }
+
+async function changeSelectedCellLocks(unlocked) {
+  if (sheetDetails.protected || fileActionBusy || !hasSheetSelection) return;
+  commitOpenCell();
+  const selection = [];
+  forEachSelected(id => selection.push(id));
+  const label = selectionStatusLabel();
+  const details = sheetDetails;
+  try {
+    if (!details.protection) await ensureCurrentSheetProtection(details);
+    if (sheetDetails !== details || details.protected || fileActionBusy) return;
+    const cells = details.unlocked ??= Object.create(null);
+    for (const id of selection) {
+      if (unlocked) cells[id] = true;
+      else delete cells[id];
+    }
+    if (!saveSheetChange()) saveLocal();
+    setStatus((unlocked ? "Unlocked " : "Locked ") + label + " for sheet protection.");
+  } catch (error) {
+    setStatus(error.message);
+  }
+}
+
+const protectionDialog = byId("sheet-protection-dialog");
+const protectionPassword = byId("sheet-password");
+const confirmProtectionPassword = byId("sheet-password-confirm");
+const protectionMessage = byId("sheet-protection-message");
+let protectionTarget;
+let protectionRequest = 0;
+
+function legacySheetVerifier(password) {
+  let verifier = 0;
+  for (let i = password.length - 1; i >= 0; i--) {
+    verifier = ((verifier << 1) & 0x7fff) | (verifier >>> 14);
+    verifier ^= password.charCodeAt(i) & 0xff;
+  }
+  verifier = (((verifier << 1) & 0x7fff) | (verifier >>> 14)) ^ password.length ^ 0xce4b;
+  return verifier.toString(16).padStart(4, "0").toUpperCase();
+}
+
+// Excel ISO worksheet verifier: UTF-16LE password, salt, then little-endian counters.
+async function hashSheetPassword(password, salt, algorithm, spinCount, request) {
+  const bytes = new Uint8Array(salt.length + password.length * 2);
+  bytes.set(salt);
+  const passwordBytes = new DataView(bytes.buffer);
+  for (let i = 0; i < password.length; i++) passwordBytes.setUint16(salt.length + i * 2, password.charCodeAt(i), true);
+  let hash = await crypto.subtle.digest(algorithm, bytes);
+  bytes.fill(0);
+  const round = new Uint8Array(hash.byteLength + 4);
+  const counter = new DataView(round.buffer);
+  for (let i = 0; i < spinCount; i++) {
+    if (request !== protectionRequest) throw new Error("Cancelled");
+    round.set(new Uint8Array(hash));
+    counter.setUint32(hash.byteLength, i, true);
+    hash = await crypto.subtle.digest(algorithm, round);
+  }
+  return xlsxBytesToBase64(new Uint8Array(hash));
+}
+
+function hasSheetPassword(protection) {
+  return ["password", "algorithmName", "hashValue", "saltValue", "spinCount"].some(key => protection[key] != null);
+}
+
+async function matchesSheetPassword(password, protection, request) {
+  const { algorithmName, hashValue, saltValue, spinCount } = protection;
+  if ([algorithmName, hashValue, saltValue, spinCount].some(value => value != null)) {
+    const count = Number(spinCount);
+    if (!/^SHA-(1|256|384|512)$/.test(algorithmName ?? "") || !hashValue || saltValue == null ||
+        !/^\d+$/.test(spinCount ?? "") || !Number.isSafeInteger(count) || count > 1000000) {
+      throw new Error("This Excel password format is unsupported.");
+    }
+    const salt = Uint8Array.from(atob(saltValue), char => char.charCodeAt(0));
+    const result = await hashSheetPassword(password, salt, algorithmName, count, request);
+    return result === hashValue.replace(/\s+/g, "");
+  }
+  if (protection.password != null) {
+    if (!/^[a-f0-9]{1,4}$/i.test(protection.password)) throw new Error("This Excel password format is unsupported.");
+    return legacySheetVerifier(password) === protection.password.padStart(4, "0").toUpperCase();
+  }
+  return true;
+}
+
+async function ensureCurrentSheetProtection(details) {
+  if (details.protection) return details.protection;
+  if (!workbookSource && !details.protected) return details.protection = {};
+  const error = "Reopen the original Excel workbook to restore this sheet’s protection settings.";
+  if (!workbookSource) throw new Error(error);
+  const name = sheetName;
+  const bytes = Uint8Array.from(atob(workbookSource), char => char.charCodeAt(0));
+  const original = await readXlsxWorkbook(new Blob([bytes]));
+  const sheet = original.sheets.find(item => item.sheetName === name);
+  if (!sheet?.details.protection || sheet.details.protected !== Boolean(details.protected)) throw new Error(error);
+  if (!details.protection) {
+    details.protection = sheet.details.protection;
+    details.unlocked = sheet.details.unlocked;
+    details.hiddenFormulas = sheet.details.hiddenFormulas;
+    if (sheetDetails === details) resetSheetHistory();
+  }
+  return details.protection;
+}
+
+byId("protect-worksheet").onclick = async () => {
+  if (fileActionBusy || protectionDialog.open || currentMode !== "excel") return;
+  commitOpenCell();
+  const target = { details: sheetDetails, unprotect: Boolean(sheetDetails.protected) };
+  protectionTarget = target;
+  const label = target.unprotect ? "Unprotect Sheet" : "Protect Sheet";
+  byId("sheet-protection-title").textContent = label;
+  byId("sheet-protection-description").textContent = sheetName.trim() + (target.unprotect ?
+    " · Enter the existing worksheet password." : " · Locked cells will require unprotecting the sheet before editing.");
+  const confirm = byId("sheet-protection-confirm");
+  confirm.textContent = label;
+  confirm.disabled = true;
+  protectionPassword.value = confirmProtectionPassword.value = "";
+  byId("sheet-hide-formulas").checked = false;
+  byId("sheet-confirm-row").hidden = target.unprotect;
+  byId("sheet-password-row").hidden = false;
+  protectionPassword.autocomplete = target.unprotect ? "current-password" : "new-password";
+  protectionPassword.required = confirmProtectionPassword.required = !target.unprotect;
+  protectionMessage.textContent = "Reading sheet protection…";
+  protectionDialog.showModal();
+  protectionPassword.focus();
+  try {
+    const protection = await ensureCurrentSheetProtection(target.details);
+    if (!protectionDialog.open || protectionTarget !== target) return;
+    target.protection = protection;
+    const passwordNeeded = !target.unprotect || hasSheetPassword(protection);
+    byId("sheet-password-row").hidden = !passwordNeeded;
+    protectionPassword.required = passwordNeeded;
+    protectionMessage.textContent = passwordNeeded ? "" : "This sheet has no password.";
+    confirm.disabled = false;
+    (passwordNeeded ? protectionPassword : confirm).focus();
+  } catch (error) {
+    if (protectionDialog.open && protectionTarget === target) protectionMessage.textContent = error.message;
+  }
+};
+
+byId("sheet-protection-cancel").onclick = () => protectionDialog.close();
+protectionDialog.addEventListener("close", () => {
+  protectionRequest++;
+  protectionTarget = null;
+  protectionPassword.value = confirmProtectionPassword.value = "";
+});
+byId("sheet-protection-form").onsubmit = async event => {
+  event.preventDefault();
+  const target = protectionTarget;
+  const confirm = byId("sheet-protection-confirm");
+  if (!target || target.details !== sheetDetails || confirm.disabled || fileActionBusy) return;
+  const password = protectionPassword.value;
+  if (!target.unprotect && password !== confirmProtectionPassword.value) {
+    protectionMessage.textContent = "The passwords do not match.";
+    confirmProtectionPassword.focus();
+    return;
+  }
+  const request = ++protectionRequest;
+  const hiding = !target.unprotect && byId("sheet-hide-formulas").checked;
+  confirm.disabled = true;
+  protectionMessage.textContent = target.unprotect ? "Checking password…" : "Protecting sheet…";
+  try {
+    let protection = {};
+    if (target.unprotect) {
+      if (!(await matchesSheetPassword(password, target.protection, request))) {
+        throw new Error("The worksheet password is incorrect.");
+      }
+    } else {
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const hash = await hashSheetPassword(password, salt, "SHA-512", 100000, request);
+      protection = { sheet: "1", objects: "1", scenarios: "1", algorithmName: "SHA-512",
+        hashValue: hash, saltValue: xlsxBytesToBase64(salt), spinCount: "100000" };
+    }
+    if (request !== protectionRequest || !protectionDialog.open || protectionTarget !== target ||
+        target.details !== sheetDetails) return;
+    sheetDetails.protection = protection;
+    sheetDetails.protectionEdited = true;
+    sheetDetails.protected = !target.unprotect;
+    sheetDetails.hideProtectedFormulas = hiding;
+    clearSheetCopy();
+    resetSheetHistory();
+    refreshGrid();
+    renderWorkbookTabs();
+    saveLocal();
+    protectionDialog.close();
+    setStatus(sheetName.trim() + (target.unprotect ? " is unprotected." : " is protected."));
+    excelWrap.focus({ preventScroll: true });
+  } catch (error) {
+    if (request !== protectionRequest || !protectionDialog.open) return;
+    protectionMessage.textContent = error.message;
+    confirm.disabled = false;
+    protectionPassword.select();
+  }
+};
 
 const pickCellDialog = byId("cell-pick-dialog");
 const pickCellSource = byId("cell-pick-source");
