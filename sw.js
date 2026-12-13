@@ -1,12 +1,12 @@
 // Update this build and the office-lite-build meta tag together for each release.
-const build = 'v89-1';
+const build = 'v90-1';
 const cachePrefix = 'mini-office-lite-';
 const cacheName = cachePrefix + build;
 const appUrl = new URL('./', self.location);
 const indexUrl = new URL('./index.html', appUrl);
 const appPaths = new Set([appUrl.pathname, indexUrl.pathname]);
-const assetUrls = ['./manifest.webmanifest', './icon-192.png', './icon-512.png',
-  './icon-maskable-512.png', './apple-touch-icon.png'].map(path => new URL(path, appUrl).href);
+const assetUrls = ['./manifest.webmanifest', './icon-192.png?v=90', './icon-512.png?v=90',
+  './icon-maskable-512.png?v=90', './apple-touch-icon.png?v=90'].map(path => new URL(path, appUrl).href);
 const shellUrls = new Set(assetUrls);
 
 self.addEventListener('install', event => {
