@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v88-1">
+<meta name="office-lite-build" content="v89-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
@@ -174,7 +174,7 @@
   .welcome-card h1 { margin: 0; font-size: clamp(26px, 5vw, 40px); line-height: 1.12; letter-spacing: -.03em; }
   .welcome-card p { margin: 0; color: var(--quiet); }
   .welcome-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  .welcome-card button { min-height: 44px; padding-inline: 14px; }
+  .welcome-card button { min-height: 44px; padding-inline: 14px; user-select: none; }
   #welcome-go { padding-inline: 24px; }
   #welcome-share-link { width: 100%; text-align: center; }
   .welcome-card [hidden] { display: none; }
@@ -397,7 +397,7 @@
 <body>
 <header class="topbar">
   <div class="brand"><span class="brand-mark" aria-hidden="true">OL</span>Office Lite <button id="app-version" class="brand-version" type="button" aria-haspopup="dialog"
-      aria-controls="app-update-dialog" aria-expanded="false" title="App updates">V.88</button></div>
+      aria-controls="app-update-dialog" aria-expanded="false" title="App updates">V.89</button></div>
   <div class="editor-controls">
     <div class="tabs" role="tablist" aria-label="Editor">
       <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap">Spreadsheet</button>
@@ -795,7 +795,7 @@
     <button id="welcome-go" class="primary" type="button" autofocus>Go to OfficeLite</button>
     <p id="welcome-timer">Opening the editor in 10 seconds…</p>
     <div class="welcome-actions" aria-label="OfficeLite actions" role="group">
-      <button id="welcome-install" type="button">Install</button>
+      <button id="welcome-install" type="button">Install help</button>
       <button id="welcome-share" type="button">Share</button>
       <button id="welcome-updates" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Updates</button>
       <button id="welcome-about" type="button" aria-haspopup="dialog" aria-controls="app-about-dialog">About</button>
@@ -13857,6 +13857,9 @@ restorePdfTabPreference();
   const shareLink = byId("welcome-share-link");
   const about = byId("app-about-dialog");
   const publicAppUrl = "https://miniofficelite.github.io/";
+  const appId = new URL("./", location.href).href;
+  const manifestUrl = new URL("./manifest.webmanifest", location.href).href;
+  const nativeInstall = typeof navigator.install === "function";
   const dialog = byId("app-update-dialog");
   const automatic = byId("app-update-auto");
   const action = byId("app-update-check");
@@ -13874,6 +13877,8 @@ restorePdfTabPreference();
   let reloadTimer;
   let welcomeTimer;
   let installPrompt;
+  let appInstalled = installedLaunch;
+  let installingApp = false;
 
   function pauseWelcome() {
     clearTimeout(welcomeTimer);
@@ -13885,6 +13890,8 @@ restorePdfTabPreference();
     welcome.showModal();
     byId("welcome-timer").hidden = !autoOpen;
     if (autoOpen) welcomeTimer = setTimeout(openEditor, 10000);
+    if (appInstalled) showInstalledStatus();
+    else void checkInstalledApp();
   }
 
   function openEditor() {
@@ -13897,21 +13904,48 @@ restorePdfTabPreference();
     shareLink.hidden = !showLink;
   }
 
-  function markInstalled() {
-    welcomeInstall.textContent = "Installed";
-    welcomeInstall.disabled = true;
+  function updateInstallControl() {
+    welcomeInstall.textContent = appInstalled ? "Installed" : installPrompt || nativeInstall ? "Install" : "Install help";
+    const disabled = appInstalled || installingApp;
+    if (disabled && document.activeElement === welcomeInstall && welcome.open) welcomeGo.focus();
+    welcomeInstall.disabled = disabled;
   }
 
+  function showInstalledStatus() {
+    if (welcome.open && !installedLaunch) {
+      setWelcomeStatus("OfficeLite is already installed. Choose Open in app in the address bar, or open OfficeLite from your apps.");
+    }
+  }
+
+  function markInstalled() {
+    appInstalled = true;
+    installPrompt = null;
+    updateInstallControl();
+    showInstalledStatus();
+  }
+
+  async function checkInstalledApp() {
+    if (appInstalled || typeof navigator.getInstalledRelatedApps !== "function") return appInstalled;
+    let related;
+    try {
+      related = await navigator.getInstalledRelatedApps();
+    } catch {
+      return appInstalled;
+    }
+    if (related.some(app => app.platform === "webapp" && (app.id === appId || app.url === manifestUrl))) {
+      markInstalled();
+    }
+    return appInstalled;
+  }
+
+  updateInstallControl();
   window.addEventListener("beforeinstallprompt", event => {
     event.preventDefault();
+    if (appInstalled) return;
     installPrompt = event;
+    updateInstallControl();
   });
-  window.addEventListener("appinstalled", () => {
-    installPrompt = null;
-    markInstalled();
-    if (welcome.open) setWelcomeStatus("OfficeLite was installed.");
-  });
-  if (installedLaunch) markInstalled();
+  window.addEventListener("appinstalled", markInstalled);
 
   welcome.addEventListener("close", pauseWelcome);
   welcomeGo.addEventListener("click", openEditor);
@@ -13921,18 +13955,30 @@ restorePdfTabPreference();
   });
   welcomeInstall.addEventListener("click", async () => {
     pauseWelcome();
-    if (!installPrompt) {
-      setWelcomeStatus("Look for Install or Add to Home Screen in your browser menu. If Chrome shows Open in app, use it to open your installed copy.");
+    if (!installPrompt && !nativeInstall) {
+      setWelcomeStatus("Use Install or Add to Home Screen in your browser menu. If you see Open in app, OfficeLite is already installed.");
       return;
     }
     const prompt = installPrompt;
     installPrompt = null;
+    installingApp = true;
+    updateInstallControl();
     setWelcomeStatus("");
     try {
-      const result = await prompt.prompt();
-      if (result?.outcome === "accepted") markInstalled();
-    } catch {
-      setWelcomeStatus("Open the browser menu to install OfficeLite.");
+      if (prompt) {
+        const result = await prompt.prompt();
+        if (result?.outcome === "accepted") markInstalled();
+      } else {
+        await navigator.install();
+        markInstalled();
+      }
+    } catch (error) {
+      if (error.name !== "AbortError" && !(await checkInstalledApp())) {
+        setWelcomeStatus("Use your browser menu to install OfficeLite.");
+      }
+    } finally {
+      installingApp = false;
+      updateInstallControl();
     }
   });
 

@@ -5,6 +5,9 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "related_applications": [
+    { "platform": "webapp", "url": "./manifest.webmanifest", "id": "https://miniofficelite.github.io/" }
+  ],
   "theme_color": "#163f32",
   "background_color": "#ffffff",
   "icons": [
