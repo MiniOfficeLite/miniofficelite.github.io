@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v93-1">
+<meta name="office-lite-build" content="v94-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -173,6 +173,8 @@
   .welcome-card .brand-mark { width: clamp(92px, 15vw, 128px); height: auto; aspect-ratio: 1; }
   .welcome-card h1 { margin: 0; font-size: clamp(26px, 5vw, 40px); line-height: 1.12; letter-spacing: -.03em; }
   .welcome-card p { margin: 0; color: var(--quiet); }
+  .welcome-guide { display: grid; gap: 5px; width: 100%; padding-top: 11px; border-top: 1px solid var(--line); text-align: left; font-size: 13px; }
+  .welcome-guide strong { color: var(--ink); }
   .welcome-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   .welcome-card button { min-height: 44px; padding-inline: 14px; user-select: none; }
   #welcome-go { padding-inline: 24px; }
@@ -393,12 +395,24 @@
     .ribbon, .formula-bar, .status-bar { padding-inline: 10px; }
     #word-wrap { padding: 12px 8px; }
   }
+  @media (max-height: 500px), (max-width: 380px) {
+    body { overflow-y: auto; }
+    .topbar { gap: 6px 12px; padding-block: 5px; }
+    .editor-ribbon, .pdf-toolbar, .pdf-text-form { flex-wrap: nowrap; }
+    .pdf-toolbar, .pdf-text-form { flex: none; overflow-x: auto; scrollbar-width: thin; }
+    .pdf-toolbar > *, .pdf-text-form > * { flex: none; }
+    #pdf-title { flex: 0 0 12em; margin: 0; font-size: 1rem; }
+    .topbar .menu-panel { max-height: min(46dvh, 20rem); overflow-y: auto; overscroll-behavior: contain; }
+    .grid-wrap, #word-wrap { min-height: 10rem; }
+    #pdf-dialog:not([data-fullscreen]) { min-height: 17rem; }
+    #pdf-dialog[data-editing]:not([data-fullscreen]) { min-height: 21rem; }
+  }
 </style>
 </head>
 <body>
 <header class="topbar">
   <div class="brand"><img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite <button id="app-version" class="brand-version" type="button" aria-haspopup="dialog"
-      aria-controls="app-update-dialog" aria-expanded="false" title="App updates">V.93</button></div>
+      aria-controls="app-update-dialog" aria-expanded="false" title="App updates">V.94</button></div>
   <div class="editor-controls">
     <div class="tabs" role="tablist" aria-label="Editor">
       <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap">Spreadsheet</button>
@@ -801,6 +815,10 @@
       <button id="welcome-share" type="button">Share</button>
       <button id="welcome-updates" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Updates</button>
       <button id="welcome-about" type="button" aria-haspopup="dialog" aria-controls="app-about-dialog">About</button>
+    </div>
+    <div class="welcome-guide">
+      <p id="welcome-install-steps"><strong>Install</strong> <span id="welcome-install-path">Use your browser’s menu to install OfficeLite or add it to your Home Screen.</span></p>
+      <p><strong>Use offline</strong> <span id="welcome-offline-note">Open OfficeLite online once and let it finish loading. Then reopen it from its app icon to work offline.</span></p>
     </div>
     <p id="welcome-status" role="status" hidden></p>
     <input id="welcome-share-link" class="save-as-input" aria-label="OfficeLite share link" type="url" readonly hidden>
@@ -13864,6 +13882,22 @@ restorePdfTabPreference();
   const welcomeGo = byId("welcome-go");
   const installPage = new URLSearchParams(location.search).get("install") === "1";
   const welcomeInstall = byId("welcome-install");
+  const installSteps = byId("welcome-install-steps");
+  const installPath = byId("welcome-install-path");
+  const offlineNote = byId("welcome-offline-note");
+  const userAgent = navigator.userAgent;
+  const android = /Android/i.test(userAgent);
+  const appleMobile = navigator.standalone === true || /iPhone|iPad|iPod/i.test(userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (android) {
+    installPath.textContent = "In Chrome, tap ⋮ → Install and create shortcut → Install. Use Add to Home screen if Chrome shows that label.";
+  } else if (appleMobile) {
+    installPath.textContent = "In Safari, tap Share → Add to Home Screen. Turn on Open as Web App if shown, then tap Add.";
+  } else if (/Edg\//.test(userAgent)) {
+    installPath.textContent = "In Edge, open ⋯ → Apps → Install this site as an app.";
+  } else if (/Chrome\//.test(userAgent)) {
+    installPath.textContent = "In Chrome, choose ⋮ → Cast, save, and share → Install page as app.";
+  }
   const installedLaunch = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
   const welcomeStatus = byId("welcome-status");
   const shareLink = byId("welcome-share-link");
@@ -13900,6 +13934,7 @@ restorePdfTabPreference();
 
   function showWelcome(autoOpen) {
     welcome.showModal();
+    if (workers?.controller) showOfflineReady();
     byId("welcome-timer").hidden = !autoOpen;
     if (autoOpen) welcomeTimer = setTimeout(openEditor, 10000);
     if (appInstalled) showInstalledStatus();
@@ -13916,8 +13951,14 @@ restorePdfTabPreference();
     shareLink.hidden = !showLink;
   }
 
+  function showOfflineReady() {
+    offlineNote.textContent = "OfficeLite is ready for offline use in this browser. Open it from its app icon or revisit this page.";
+  }
+
   function updateInstallControl() {
-    welcomeInstall.textContent = appInstalled ? "Installed" : installPrompt || nativeInstall ? "Install" : "Install help";
+    installSteps.hidden = appInstalled;
+    welcomeInstall.hidden = !appInstalled && !installingApp && !installPrompt && !nativeInstall;
+    welcomeInstall.textContent = appInstalled ? "Installed" : "Install";
     const disabled = appInstalled || installingApp;
     if (disabled && document.activeElement === welcomeInstall && welcome.open) welcomeGo.focus();
     welcomeInstall.disabled = disabled;
@@ -13971,10 +14012,7 @@ restorePdfTabPreference();
     const appMenu = fileMenu.querySelector("summary");
     uninstallButton.hidden = false;
     uninstallButton.addEventListener("click", () => {
-      const userAgent = navigator.userAgent;
       let instructions = "Open Chrome’s ⋮ menu at the top right of the OfficeLite window. Choose Uninstall OfficeLite, then Remove.";
-      const android = /Android/i.test(userAgent);
-      const appleMobile = navigator.standalone === true || /iPhone|iPad|iPod/i.test(userAgent);
       if (android) {
         instructions = "In your device’s Settings, open Apps, select OfficeLite, and tap Uninstall.";
       } else if (appleMobile) {
@@ -13994,10 +14032,7 @@ restorePdfTabPreference();
 
   welcomeInstall.addEventListener("click", async () => {
     pauseWelcome();
-    if (!installPrompt && !nativeInstall) {
-      setWelcomeStatus("Use Install or Add to Home Screen in your browser menu. If you see Open in app, OfficeLite is already installed.");
-      return;
-    }
+    if (!installPrompt && !nativeInstall) return;
     const prompt = installPrompt;
     installPrompt = null;
     installingApp = true;
@@ -14202,6 +14237,7 @@ restorePdfTabPreference();
 
   workers.addEventListener("controllerchange", () => {
     const current = workers.controller;
+    if (current) showOfflineReady();
     if (controller && current && controller !== current) {
       updateActive = true;
       updateControls();
