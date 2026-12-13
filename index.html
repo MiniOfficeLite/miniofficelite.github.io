@@ -165,6 +165,8 @@
   .clipboard-dialog p { margin: 8px 0; color: var(--quiet); }
   .clipboard-dialog textarea, .save-as-input { display: block; width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
   .clipboard-dialog textarea { resize: vertical; }
+  #cell-pick-file { max-width: 100%; }
+  #cell-pick-preview { overflow-wrap: anywhere; white-space: pre-wrap; }
   .save-as-label { display: block; margin: 12px 0 5px; font-weight: 600; }
   .save-location-note { font-size: 13px; }
   .clipboard-dialog .save-as-error { color: var(--danger); }
@@ -211,12 +213,12 @@
   .palette-reset { width: 100%; margin-top: 8px; font-size: 13px; }
   #sheet-formula-tools { flex: 0 0 auto; }
   .formula-bar { display: flex; align-items: center; gap: 8px; padding: 4px 14px; background: var(--paper); border-bottom: 1px solid var(--line); }
-  #btn-formula-keys { flex: 0 0 auto; min-height: 30px; padding: 4px 8px; font-size: 13px; }
+  #btn-formula-keys, #btn-formula-source { flex: 0 0 auto; min-height: 30px; padding: 4px 8px; font-size: 13px; }
   #cell-label { flex: 0 1 auto; width: var(--address-width, 9ch); max-width: 46%; min-width: 0; min-height: 30px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); font: 650 13px ui-monospace, Consolas, monospace; }
   .ribbon-total { width: 128px; min-height: var(--tool-height); padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--quiet); text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ribbon-total.has-total { background: var(--soft); border-color: var(--accent); color: var(--accent); font-weight: 650; }
   .fx-tag { color: var(--accent); font: italic 600 16px Georgia, serif; }
-  #fx-input { width: 0; flex: 1; min-height: 30px; background: var(--paper); padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  #fx-input { width: 0; min-width: 0; flex: 1; min-height: 30px; background: var(--paper); padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
   #fx-input.range-preview { color: var(--accent); font-weight: 650; }
   .formula-keys { min-height: 0; padding: 4px 14px; scrollbar-width: thin; }
   .formula-keys button { min-width: 29px; min-height: 29px; padding: 3px 7px; }
@@ -357,7 +359,7 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="brand-mark" aria-hidden="true">OL</span>Office Lite <span class="brand-version">V.83</span></div>
+  <div class="brand"><span class="brand-mark" aria-hidden="true">OL</span>Office Lite <span class="brand-version">V.84</span></div>
   <div class="editor-controls">
     <div class="tabs" role="tablist" aria-label="Editor">
       <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap">Spreadsheet</button>
@@ -679,6 +681,7 @@
     <input id="cell-label" value="A1" aria-label="Selected cell addresses" title="A1" readonly spellcheck="false">
     <span class="fx-tag" aria-hidden="true">fx</span>
     <input id="fx-input" aria-label="Cell value or formula" placeholder="Enter a value or formula" autocomplete="off" spellcheck="false">
+    <button id="btn-formula-source" type="button" hidden>Go to Source</button>
     <button id="btn-formula-keys" type="button" aria-controls="formula-keys" aria-expanded="false">Formula keys</button>
   </div>
   <div class="ribbon formula-keys" id="formula-keys" role="group" aria-label="Formula keypad" hidden>
@@ -709,6 +712,7 @@
       <button type="button" data-formula-key="." aria-label="Decimal point" title="Decimal point">.</button>
     </div>
     <div class="group" role="group" aria-label="Formula actions">
+      <button id="btn-pick-cell" type="button">Pick Cell…</button>
       <button type="button" data-formula-key="Backspace" aria-label="Backspace" title="Delete the previous character">⌫</button>
       <button type="button" data-formula-key="Escape" title="Cancel the formula (Esc)">Cancel</button>
       <button type="button" data-formula-key="Enter" title="Apply the formula (Enter)">Apply</button>
@@ -729,6 +733,32 @@
 <div id="word-wrap" role="tabpanel" aria-labelledby="btn-mode-word" hidden>
   <div id="doc-page" contenteditable="true" role="textbox" aria-label="Document text" aria-multiline="true"><p><br></p></div>
 </div>
+
+<dialog id="cell-pick-dialog" class="clipboard-dialog" aria-labelledby="cell-pick-title">
+  <h2 id="cell-pick-title">Pick Cell</h2>
+  <p id="cell-pick-target"></p>
+  <form id="cell-pick-form">
+    <label class="save-as-label" for="cell-pick-source">Source</label>
+    <select id="cell-pick-source" class="save-as-input">
+      <option value="current">This workbook</option>
+      <option value="external">Another Excel workbook (.xlsx)</option>
+    </select>
+    <div id="cell-pick-file-row" hidden>
+      <label class="save-as-label" for="cell-pick-file">Workbook file</label>
+      <input id="cell-pick-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      <p id="cell-pick-file-message" role="status"></p>
+    </div>
+    <label class="save-as-label" for="cell-pick-sheet">Worksheet</label>
+    <select id="cell-pick-sheet" class="save-as-input"></select>
+    <label class="save-as-label" for="cell-pick-address">Cell address</label>
+    <input id="cell-pick-address" class="save-as-input" placeholder="A1" maxlength="12" autocomplete="off" spellcheck="false" required>
+    <p id="cell-pick-preview" role="status"></p>
+    <div class="dialog-actions">
+      <button id="cell-pick-cancel" type="button">Cancel</button>
+      <button id="cell-pick-apply" type="submit" class="primary" disabled>Link Cell</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="delete-worksheet-dialog" class="clipboard-dialog" aria-labelledby="delete-worksheet-title" aria-describedby="delete-worksheet-message">
   <form method="dialog">
@@ -2269,7 +2299,7 @@ function cellDisplayText(id, value) {
   return typeof value === "number" && !raw.startsWith("=") && raw.endsWith("%") ? raw : String(value);
 }
 
-function getCellResult(id, cache, active, sheet = null) {
+function getCellResult(id, cache, active, sheet = null, sourceBook = null) {
   const key = (sheet?.sheetName ?? sheetName) + "!" + id;
   if (cache.has(key)) return cache.get(key);
   if (active.has(key)) return new FormulaError("#CYCLE!");
@@ -2281,7 +2311,7 @@ function getCellResult(id, cache, active, sheet = null) {
   } else {
     active.add(key);
     try {
-      value = parseFormula(raw.slice(1), cache, active, id, sheet);
+      value = parseFormula(raw.slice(1), cache, active, id, sheet, sourceBook);
       if (typeof value === "number") value = Number(value.toPrecision(15));
     } catch (error) {
       value = error instanceof FormulaError ? error : new FormulaError("#ERR");
@@ -2316,7 +2346,11 @@ function formulaRange(first, last) {
   };
 }
 
-function parseFormula(expression, cache, active, id, sheet = null) {
+function formulaSheetName(qualifier) {
+  return (qualifier.startsWith("'") ? qualifier.slice(1, -1).replace(/''/g, "'") : qualifier).toUpperCase();
+}
+
+function parseFormula(expression, cache, active, id, sheet = null, sourceBook = null) {
   if (expression.length > 8192) formulaError("#NUM!");
   const tokens = expression.match(/"(?:[^"]|"")*"|'(?:[^']|'')*'(?=!)|[A-Z_][A-Z_0-9.]*(?=!)|#(?:N\/A|NAME\?|[A-Z0-9/]+!|ERR)|(?:_xlfn\.)?[A-Z_][A-Z_0-9.]*?(?=\s*\()|\$?[A-Z]+\$?\d+|\$\d+|\d+(?:\.\d*)?(?:E[+-]?\d+)?|\.\d+(?:E[+-]?\d+)?|\$?[A-Z_][A-Z_0-9.]*|<=|>=|<>|[^\s]/gi) || [];
   const precedence = { "=": 1, "<>": 1, "<": 1, ">": 1, "<=": 1, ">=": 1, "&": 2, "+": 3, "-": 3, "*": 4, "/": 4, "^": 5 };
@@ -2348,8 +2382,9 @@ function parseFormula(expression, cache, active, id, sheet = null) {
     let qualified = false;
     if (take("!")) {
       qualified = true;
-      const name = (token.startsWith("'") ? token.slice(1, -1).replace(/''/g, "'") : token).toUpperCase();
-      referenceSheet = name === sheetName.toUpperCase() ? null : workbookSheets?.find(item => item.sheetName.toUpperCase() === name);
+      const name = formulaSheetName(token);
+      referenceSheet = !sourceBook && name === sheetName.toUpperCase() ? null :
+        (sourceBook ?? workbookSheets)?.find(item => item.sheetName.toUpperCase() === name);
       token = tokens[index++];
       if (!token || referenceSheet === undefined) formulaError("#REF!");
     }
@@ -2400,7 +2435,7 @@ function parseFormula(expression, cache, active, id, sheet = null) {
     if (r > (from?.rows ?? rows) || c >= (from?.cols ?? cols)) return null;
     const address = colToName(c) + r;
     if (!from && mergeOwners.has(address) && mergeOwners.get(address) !== address) return null;
-    return getCellResult(address, cache, active, from);
+    return getCellResult(address, cache, active, from, sourceBook);
   }
   function checked(value) {
     if (value instanceof FormulaError) formulaError(value.message);
@@ -2414,7 +2449,12 @@ function parseFormula(expression, cache, active, id, sheet = null) {
   }
   function readResult(node) {
     const range = rangeOf(node);
-    if (range.r1 !== range.r2 || range.c1 !== range.c2) formulaError();
+    if (range.r1 !== range.r2 || range.c1 !== range.c2) {
+      // A reference to one complete merged cell has one value at its upper-left corner.
+      const address = colToName(range.c1) + range.r1;
+      const merge = (range.sheet?.mergedRanges ?? mergedRanges)[address];
+      if (!merge || merge.r2 !== range.r2 || merge.c2 !== range.c2) formulaError();
+    }
     return read(range.r1, range.c1, range.sheet);
   }
   function evaluate(node) {
@@ -3285,6 +3325,22 @@ function selectionStatusLabel() {
   return cellLabel.value.length <= 48 ? cellLabel.value : "selected cells";
 }
 
+function linkedFormulaSource(formula) {
+  const link = /^=\s*(?:('(?:[^']|'')*'|[A-Z_][\w.]*)!\s*)?(\$?[A-Z]{1,3}\$?[1-9]\d{0,6})(?:\s*:\s*(\$?[A-Z]{1,3}\$?[1-9]\d{0,6}))?\s*$/i.exec(formula);
+  if (!link) return null;
+  const name = link[1] ? formulaSheetName(link[1]) : sheetName.toUpperCase();
+  const index = name === sheetName.toUpperCase() ? workbookSheetIndex :
+    workbookSheets?.findIndex(sheet => !sheet.details.hidden && sheet.sheetName.toUpperCase() === name);
+  if (index == null || index < 0) return null;
+  const target = index === workbookSheetIndex ? null : workbookSheets[index];
+  const first = formulaReference(link[2]);
+  const last = link[3] ? formulaReference(link[3]) : first;
+  const r = Math.min(first.r, last.r);
+  const c = Math.min(first.c, last.c);
+  if (r > (target?.rows ?? rows) || c >= (target?.cols ?? cols)) return null;
+  return { index, r, c, name: (target?.sheetName ?? sheetName).trim() };
+}
+
 function updateFormulaBar(editing = document.activeElement === fxInput) {
   const address = cellLabel.value;
   const multiple = hasSheetSelection && address !== activeId;
@@ -3294,6 +3350,10 @@ function updateFormulaBar(editing = document.activeElement === fxInput) {
   const value = !hasSheetSelection ? "" : showRange ? address : cellValue;
   if (fxInput.value !== value) fxInput.value = value;
   fxInput.classList.toggle("range-preview", showRange);
+  const sourceButton = byId("btn-formula-source");
+  const source = linkedFormulaSource(value);
+  sourceButton.hidden = !source;
+  sourceButton.title = source ? "Go to " + source.name + "!" + colToName(source.c) + source.r : "";
 }
 
 function updateSelection(showHighlight = true) {
@@ -3818,6 +3878,19 @@ fxInput.addEventListener("keydown", event => {
     finishFormulaBar(event.key === "Escape");
   }
 });
+
+byId("btn-formula-source").onclick = () => {
+  if (fileActionBusy || currentMode !== "excel") return;
+  const source = linkedFormulaSource(fxInput.value);
+  if (!source) return;
+  commitOpenCell();
+  switchWorkbookSheet(source.index);
+  selectCell(source.r, source.c);
+  grid.querySelector('td[data-id="' + activeId + '"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  setStatus("Source " + source.name + "!" + activeId + ".");
+  saveLocal();
+  excelWrap.focus({ preventScroll: true });
+};
 
 const formulaKeysToggle = byId("btn-formula-keys");
 formulaKeysToggle.addEventListener("mousedown", event => {
@@ -8429,6 +8502,130 @@ function xlsxBytesToBase64(bytes) {
   }
   return btoa(chunks.join(""));
 }
+
+const pickCellDialog = byId("cell-pick-dialog");
+const pickCellSource = byId("cell-pick-source");
+const pickCellFile = byId("cell-pick-file");
+const pickCellSheet = byId("cell-pick-sheet");
+const pickCellAddress = byId("cell-pick-address");
+const pickCellApply = byId("cell-pick-apply");
+let pickCellTarget;
+let pickCellExternal;
+let pickCellRequest = 0;
+
+function pickCellSheets() {
+  if (pickCellSource.value === "external") return pickCellExternal ?? [];
+  return workbookSheets || [activeSheetModel()];
+}
+
+function refreshPickCellSheets(index = 0) {
+  const options = pickCellSheets().flatMap((sheet, offset) => sheet.details.hidden ? [] :
+    [new Option(sheet.sheetName.trim(), String(offset), false, index === offset)]);
+  pickCellSheet.replaceChildren(...options);
+  pickCellSheet.disabled = !options.length;
+  refreshPickCellPreview();
+}
+
+function pickedCellValue() {
+  const sheets = pickCellSheets();
+  const index = Number(pickCellSheet.value);
+  const target = sheets[index];
+  const address = pickCellAddress.value.trim().toUpperCase().replaceAll("$", "");
+  if (!target) return { message: "Choose an Excel workbook." };
+  if (!cellReference.test(address)) return { message: "Enter a cell address such as A1." };
+  const { r, c } = parseId(address);
+  if (r > excelMaxRow || c > excelMaxCol) return { message: "That address is outside Excel’s worksheet limits." };
+  const merge = Object.entries(target.mergedRanges).find(([, range]) =>
+    range.r1 <= r && r <= range.r2 && range.c1 <= c && c <= range.c2);
+  const sourceAddress = merge?.[0] ?? address;
+  const external = pickCellSource.value === "external";
+  if (!external && index === workbookSheetIndex && sourceAddress === pickCellTarget?.address) {
+    return { message: "Choose a source cell other than the destination." };
+  }
+  const activeSource = !external && index === workbookSheetIndex;
+  const value = getCellResult(sourceAddress, new Map(), new Set(), activeSource ? null : target, external ? sheets : null);
+  const location = target.sheetName.trim() + "!" + sourceAddress;
+  if (value instanceof FormulaError && external) return { message: location + " contains " + value.message + "." };
+  const preview = value instanceof FormulaError ? value.message :
+    formulaText(value).slice(0, 180) + (formulaText(value).length > 180 ? "…" : "");
+  let raw;
+  if (external) {
+    raw = typeof value === "string" ? xlsxLiteral(value) : formulaText(value);
+  } else {
+    const sheet = activeSource ? "" : "'" + target.sheetName.replace(/'/g, "''") + "'!";
+    raw = "=" + sheet + sourceAddress;
+  }
+  if (raw.length > MAX_CELL_TEXT) return { message: "That value is too long for a cell." };
+  return { raw, location, message: location + "  ·  " + (preview || "(blank)") };
+}
+
+function refreshPickCellPreview() {
+  const external = pickCellSource.value === "external";
+  const choice = pickedCellValue();
+  pickCellApply.textContent = external ? "Copy Value" : "Link Cell";
+  pickCellApply.disabled = choice.raw === undefined;
+  byId("cell-pick-preview").textContent = choice.message;
+}
+
+byId("btn-pick-cell").onclick = () => {
+  if (fileActionBusy || pickCellDialog.open || !hasSheetSelection || isProtectedCell(activeId)) return;
+  commitOpenCell();
+  captureActiveWorkbookSheet();
+  pickCellTarget = { index: workbookSheetIndex, address: activeId };
+  pickCellSource.value = "current";
+  pickCellAddress.value = "";
+  byId("cell-pick-target").textContent = "Insert into " + sheetName.trim() + "!" + activeId + ".";
+  byId("cell-pick-file-row").hidden = true;
+  refreshPickCellSheets(workbookSheetIndex);
+  pickCellDialog.showModal();
+  pickCellAddress.focus();
+};
+
+pickCellSource.onchange = () => {
+  byId("cell-pick-file-row").hidden = pickCellSource.value !== "external";
+  refreshPickCellSheets(pickCellSource.value === "current" ? workbookSheetIndex : 0);
+};
+pickCellSheet.onchange = pickCellAddress.oninput = refreshPickCellPreview;
+pickCellFile.onchange = async () => {
+  const file = pickCellFile.files[0];
+  const request = ++pickCellRequest;
+  const message = byId("cell-pick-file-message");
+  pickCellExternal = null;
+  refreshPickCellSheets();
+  message.textContent = file ? "Reading workbook…" : "";
+  if (!file) return;
+  try {
+    const { sheets, active } = await readXlsxWorkbook(file);
+    if (request !== pickCellRequest || !pickCellDialog.open) return;
+    pickCellExternal = sheets;
+    message.textContent = "Copies the current value into this workbook.";
+    if (pickCellSource.value === "external") refreshPickCellSheets(active);
+  } catch {
+    if (request === pickCellRequest && pickCellDialog.open) message.textContent = "Could not open this Excel workbook.";
+  }
+};
+byId("cell-pick-cancel").onclick = () => pickCellDialog.close();
+pickCellDialog.addEventListener("close", () => {
+  pickCellRequest++;
+  pickCellExternal = null;
+  pickCellFile.value = "";
+  byId("cell-pick-file-message").textContent = "";
+});
+byId("cell-pick-form").onsubmit = event => {
+  event.preventDefault();
+  const destination = pickCellTarget;
+  if (!destination || fileActionBusy || destination.index !== workbookSheetIndex ||
+      destination.address !== activeId || isProtectedCell(activeId)) return;
+  const choice = pickedCellValue();
+  if (choice.raw === undefined) return;
+  writeCell(activeId, choice.raw);
+  refreshGrid();
+  if (!saveSheetChange()) saveLocal();
+  const verb = pickCellSource.value === "external" ? "Copied " : "Linked ";
+  pickCellDialog.close();
+  setStatus(verb + choice.location + " to " + activeId + ".");
+  excelWrap.focus({ preventScroll: true });
+};
 
 const excelFileInput = byId("excel-file-input");
 byId("btn-open-xlsx").onclick = () => {
