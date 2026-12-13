@@ -233,6 +233,7 @@
   .workbook-actions, .view-zoom { display: flex; align-items: center; gap: 6px; }
   .workbook-actions { flex: none; flex-wrap: wrap; max-width: 100%; }
   .workbook-actions button { padding-inline: 8px; }
+  .worksheet-password { -webkit-text-security: disc; }
   .protection-option { display: flex; align-items: flex-start; gap: 8px; margin-block: 12px; }
   .protection-option input { accent-color: var(--accent); margin: 3px 0 0; }
   .view-zoom { flex: none; margin-inline-start: auto; color: var(--ink); }
@@ -361,7 +362,7 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="brand-mark" aria-hidden="true">OL</span>Office Lite <span class="brand-version">V.85</span></div>
+  <div class="brand"><span class="brand-mark" aria-hidden="true">OL</span>Office Lite <span class="brand-version">V.86</span></div>
   <div class="editor-controls">
     <div class="tabs" role="tablist" aria-label="Editor">
       <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap">Spreadsheet</button>
@@ -740,22 +741,22 @@
 <dialog id="sheet-protection-dialog" class="clipboard-dialog" aria-labelledby="sheet-protection-title">
   <h2 id="sheet-protection-title">Protect Sheet</h2>
   <p id="sheet-protection-description"></p>
-  <form id="sheet-protection-form" autocomplete="off">
-    <div id="sheet-password-row">
-      <label class="save-as-label" for="sheet-password">Password</label>
-      <input id="sheet-password" class="save-as-input" type="password" maxlength="255">
-    </div>
-    <div id="sheet-confirm-row">
-      <label class="save-as-label" for="sheet-password-confirm">Confirm password</label>
-      <input id="sheet-password-confirm" class="save-as-input" type="password" maxlength="255" autocomplete="new-password">
-      <label class="protection-option"><input id="sheet-hide-formulas" type="checkbox">Hide formulas in locked cells</label>
-    </div>
-    <p id="sheet-protection-message" role="status"></p>
-    <div class="dialog-actions">
-      <button id="sheet-protection-cancel" type="button">Cancel</button>
-      <button id="sheet-protection-confirm" type="submit" class="primary">Protect Sheet</button>
-    </div>
-  </form>
+  <div id="sheet-password-row">
+    <label class="save-as-label" for="sheet-password">Password</label>
+    <input id="sheet-password" class="save-as-input worksheet-password" type="text" maxlength="255"
+      autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+  </div>
+  <div id="sheet-confirm-row">
+    <label class="save-as-label" for="sheet-password-confirm">Confirm password</label>
+    <input id="sheet-password-confirm" class="save-as-input worksheet-password" type="text" maxlength="255"
+      autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <label class="protection-option"><input id="sheet-hide-formulas" type="checkbox">Hide formulas in locked cells</label>
+  </div>
+  <p id="sheet-protection-message" role="status"></p>
+  <div class="dialog-actions">
+    <button id="sheet-protection-cancel" type="button">Cancel</button>
+    <button id="sheet-protection-confirm" type="button" class="primary">Protect Sheet</button>
+  </div>
 </dialog>
 
 <dialog id="cell-pick-dialog" class="clipboard-dialog" aria-labelledby="cell-pick-title">
@@ -8707,6 +8708,19 @@ const protectionDialog = byId("sheet-protection-dialog");
 const protectionPassword = byId("sheet-password");
 const confirmProtectionPassword = byId("sheet-password-confirm");
 const protectionMessage = byId("sheet-protection-message");
+const protectionConfirm = byId("sheet-protection-confirm");
+
+// Worksheet passwords are entered locally, outside the browser's login form flow.
+for (const input of [protectionPassword, confirmProtectionPassword]) {
+  if (!CSS.supports("-webkit-text-security", "disc")) input.type = "password";
+  input.addEventListener("copy", event => event.preventDefault());
+  input.addEventListener("cut", event => event.preventDefault());
+  input.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    protectionConfirm.click();
+  });
+}
 let protectionTarget;
 let protectionRequest = 0;
 
@@ -8790,14 +8804,13 @@ byId("protect-worksheet").onclick = async () => {
   byId("sheet-protection-title").textContent = label;
   byId("sheet-protection-description").textContent = sheetName.trim() + (target.unprotect ?
     " · Enter the existing worksheet password." : " · Locked cells will require unprotecting the sheet before editing.");
-  const confirm = byId("sheet-protection-confirm");
+  const confirm = protectionConfirm;
   confirm.textContent = label;
   confirm.disabled = true;
   protectionPassword.value = confirmProtectionPassword.value = "";
   byId("sheet-hide-formulas").checked = false;
   byId("sheet-confirm-row").hidden = target.unprotect;
   byId("sheet-password-row").hidden = false;
-  protectionPassword.autocomplete = target.unprotect ? "current-password" : "new-password";
   protectionPassword.required = confirmProtectionPassword.required = !target.unprotect;
   protectionMessage.textContent = "Reading sheet protection…";
   protectionDialog.showModal();
@@ -8823,11 +8836,11 @@ protectionDialog.addEventListener("close", () => {
   protectionTarget = null;
   protectionPassword.value = confirmProtectionPassword.value = "";
 });
-byId("sheet-protection-form").onsubmit = async event => {
-  event.preventDefault();
+protectionConfirm.onclick = async () => {
   const target = protectionTarget;
-  const confirm = byId("sheet-protection-confirm");
-  if (!target || target.details !== sheetDetails || confirm.disabled || fileActionBusy) return;
+  const confirm = protectionConfirm;
+  if (!protectionDialog.open || !target || target.details !== sheetDetails || confirm.disabled || fileActionBusy) return;
+  if (!protectionPassword.reportValidity() || !confirmProtectionPassword.reportValidity()) return;
   const password = protectionPassword.value;
   if (!target.unprotect && password !== confirmProtectionPassword.value) {
     protectionMessage.textContent = "The passwords do not match.";
@@ -8861,6 +8874,7 @@ byId("sheet-protection-form").onsubmit = async event => {
     refreshGrid();
     renderWorkbookTabs();
     saveLocal();
+    protectionPassword.value = confirmProtectionPassword.value = "";
     protectionDialog.close();
     setStatus(sheetName.trim() + (target.unprotect ? " is unprotected." : " is protected."));
     excelWrap.focus({ preventScroll: true });
