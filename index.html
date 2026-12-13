@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v91-1">
+<meta name="office-lite-build" content="v92-2">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" type="image/png" href="./icon-192.png?v=91">
-<link rel="apple-touch-icon" href="./apple-touch-icon.png?v=91">
+<link rel="icon" type="image/png" href="./icon-192.png?v=92">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png?v=92">
 <style>
   :root {
     color-scheme: light;
@@ -397,8 +397,8 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><img class="brand-mark" src="./icon-192.png?v=91" width="192" height="192" alt="">Office Lite <button id="app-version" class="brand-version" type="button" aria-haspopup="dialog"
-      aria-controls="app-update-dialog" aria-expanded="false" title="App updates">V.91</button></div>
+  <div class="brand"><img class="brand-mark" src="./icon-192.png?v=92" width="192" height="192" alt="">Office Lite <button id="app-version" class="brand-version" type="button" aria-haspopup="dialog"
+      aria-controls="app-update-dialog" aria-expanded="false" title="App updates">V.92</button></div>
   <div class="editor-controls">
     <div class="tabs" role="tablist" aria-label="Editor">
       <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap">Spreadsheet</button>
@@ -435,6 +435,7 @@
         <summary>File</summary>
         <div class="menu-panel">
           <div id="current-workspace-filename" data-office-command class="workspace-filename">office-lite-workspace.json</div>
+          <button id="btn-uninstall-app" type="button" hidden aria-haspopup="dialog" aria-controls="app-uninstall-dialog">Uninstall OfficeLite…</button>
           <button id="btn-new-editor" data-office-command>New Workbook</button>
           <button id="btn-new-pdf" data-pdf-command type="button">New PDF</button>
           <button id="btn-open-xlsx" data-office-command title="Open an Excel workbook (.xlsx)">Open Excel Workbook…</button>
@@ -786,7 +787,7 @@
 
 <dialog id="welcome-page" class="welcome-page" aria-labelledby="welcome-title">
   <div class="welcome-card">
-    <img class="brand-mark" src="./icon-192.png?v=91" width="192" height="192" alt="">
+    <img class="brand-mark" src="./icon-192.png?v=92" width="192" height="192" alt="">
     <h1 id="welcome-title">MiniOfficeLite</h1>
     <ul class="welcome-offerings" aria-label="OfficeLite editors">
       <li><strong>Spreadsheet</strong><span>Excel workbooks and formulas</span></li>
@@ -821,6 +822,16 @@
   <div class="dialog-actions">
     <button id="app-about-close" type="button">Close</button>
   </div>
+</dialog>
+
+<dialog id="app-uninstall-dialog" class="clipboard-dialog" aria-labelledby="app-uninstall-title" aria-describedby="app-uninstall-instructions">
+  <h2 id="app-uninstall-title">Uninstall OfficeLite</h2>
+  <p id="app-uninstall-instructions"></p>
+  <p>Save a copy of your work before removing OfficeLite.</p>
+  <p id="app-uninstall-data">To keep your saved workspace in this browser, leave the option to delete app data unchecked.</p>
+  <form method="dialog" class="dialog-actions">
+    <button type="submit" autofocus>Close</button>
+  </form>
 </dialog>
 
 <dialog id="app-update-dialog" class="clipboard-dialog" aria-labelledby="app-update-title">
@@ -13954,6 +13965,33 @@ restorePdfTabPreference();
     fileMenu.open = false;
     showWelcome(false);
   });
+  if (installedLaunch) {
+    const uninstallButton = byId("btn-uninstall-app");
+    const uninstallDialog = byId("app-uninstall-dialog");
+    const appMenu = fileMenu.querySelector("summary");
+    uninstallButton.hidden = false;
+    uninstallButton.addEventListener("click", () => {
+      const userAgent = navigator.userAgent;
+      let instructions = "Open Chrome’s ⋮ menu at the top right of the OfficeLite window. Choose Uninstall OfficeLite, then Remove.";
+      const android = /Android/i.test(userAgent);
+      const appleMobile = navigator.standalone === true || /iPhone|iPad|iPod/i.test(userAgent);
+      if (android) {
+        instructions = "In your device’s Settings, open Apps, select OfficeLite, and tap Uninstall.";
+      } else if (appleMobile) {
+        instructions = "Touch and hold the OfficeLite icon on your Home Screen, then choose the option to remove it.";
+      } else if (/Edg\//.test(userAgent)) {
+        instructions = "In Microsoft Edge, enter edge://apps in the address bar. Open Details on the OfficeLite card and choose Uninstall.";
+      } else if (!/Chrome\//.test(userAgent)) {
+        instructions = "Open your browser’s installed apps settings or use your device’s app launcher to remove OfficeLite.";
+      }
+      byId("app-uninstall-instructions").textContent = instructions;
+      byId("app-uninstall-data").hidden = android || appleMobile;
+      fileMenu.open = false;
+      appMenu.focus();
+      uninstallDialog.showModal();
+    });
+  }
+
   welcomeInstall.addEventListener("click", async () => {
     pauseWelcome();
     if (!installPrompt && !nativeInstall) {
