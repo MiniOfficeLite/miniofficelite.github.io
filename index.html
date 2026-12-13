@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v94-1">
+<meta name="office-lite-build" content="v95-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -54,14 +54,20 @@
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button.primary { background: var(--primary-bg); color: #fff; border-color: var(--primary-bg); font-weight: 650; }
   button.primary:hover { background: var(--primary-hover); }
-  .topbar { position: relative; z-index: 6; display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; padding: 11px 20px; background: var(--paper); border-bottom: 1px solid var(--line); }
+  .topbar { position: relative; z-index: 6; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 14px; background: var(--paper); border-bottom: 1px solid var(--line); }
+  .topbar :is(.editor-controls, .file-shortcuts, .actions, .file-controls) { display: contents; }
+  .topbar :is(.brand, .tabs) { margin-inline-end: 4px; }
   .brand { display: flex; align-items: center; gap: 9px; white-space: nowrap; font-size: 17px; font-weight: 720; letter-spacing: -.025em; }
   .brand-mark { display: block; flex: none; width: 48px; height: 48px; object-fit: contain; }
   .brand-version { margin-left: -3px; min-height: 28px; padding: 3px 8px; color: var(--accent);
     background: var(--surface); font-size: 12px; font-weight: 650; letter-spacing: .025em; }
-  .brand-version[aria-expanded="true"] { background: var(--soft); }
-  .editor-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
-  .file-shortcuts { display: flex; flex-wrap: wrap; gap: 5px; }
+  #version-menu[open] > summary { background: var(--soft); }
+  .brand .menu-panel { font-size: 14px; font-weight: 400; letter-spacing: normal; white-space: normal; }
+  .version-auto-option { display: flex; align-items: center; gap: 7px; padding: 6px 10px; white-space: nowrap; }
+  .version-auto-option input { margin: 0; accent-color: var(--accent); }
+  #version-share-status { margin: 2px 7px; color: var(--quiet); font-size: 12px; }
+  #version-share-link { width: 100%; }
+
   #pdf-dialog { display: flex; flex: 1; min-height: 0; min-width: 0; }
   #pdf-dialog[data-fullscreen] { position: fixed; inset: 0; z-index: 30; }
   #pdf-empty { display: grid; place-items: center; min-height: 100%; margin: 0; color: var(--quiet); text-align: center; }
@@ -139,14 +145,14 @@
   :root[data-theme="dark"] :is(#btn-mode-word, #word-tools) { --tool-background: #243f60; --tool-ink: #bedaff; }
   :root[data-theme="dark"] :is(#btn-mode-pdf, #pdf-dialog) { --tool-background: #432e5d; --tool-ink: #ead3ff; }
   :root[data-theme="dark"] #pdf-dialog[data-editing] { --tool-background: #533a1b; --tool-ink: #ffe1a6; }
-  .actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-  .save-state { margin-right: 5px; color: var(--quiet); font-size: 12px; }
+  .save-state { max-width: 100%; color: var(--quiet); font-size: 12px; }
   .save-state[data-error="true"] { color: var(--danger); }
   .menu { position: relative; }
   summary { display: flex; align-items: center; gap: 7px; list-style: none; }
   summary::-webkit-details-marker { display: none; }
   summary::after { content: ""; height: 5px; width: 5px; transform: translateY(-2px) rotate(45deg); border: solid var(--quiet); border-width: 0 1px 1px 0; }
   .menu-panel { position: absolute; z-index: 7; top: calc(100% + 6px); right: 0; min-width: 173px; display: grid; gap: 3px; padding: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); box-shadow: 0 6px 20px #173a251a; }
+  .topbar .menu-panel { max-width: calc(100vw - 16px); max-height: var(--menu-height, 68dvh); overflow: auto; overscroll-behavior: contain; }
   .menu-panel button { border-color: transparent; text-align: left; }
   .menu-panel .file-shortcut { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .workspace-filename { max-width: 220px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 5px 10px; color: var(--quiet); font-size: 12px; }
@@ -275,7 +281,7 @@
   .view-zoom { flex: none; margin-inline-start: auto; color: var(--ink); }
   .view-zoom input { margin: 0; width: clamp(90px, 14vw, 155px); accent-color: var(--accent); cursor: pointer; }
   .view-zoom button { min-width: 54px; padding: 3px 5px; font-size: 12px; font-variant-numeric: tabular-nums; }
-  .file-controls { display: flex; flex: none; align-items: center; gap: 6px; }
+
   .print-shortcut { display: grid; place-items: center; min-width: 36px; padding: 5px; }
   .print-shortcut svg { width: 18px; height: 18px; }
   .status-bar #status-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -383,26 +389,22 @@
   #doc-page hr { border: 0; border-top: 1px solid var(--line); }
   .status-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 29px; padding: 4px 20px; border-top: 1px solid var(--line); background: var(--surface); color: var(--quiet); font-size: 12px; }
   @media (max-width: 648px) {
-    .topbar { gap: 8px 12px; padding: 8px 10px; }
+    .topbar { gap: 5px 6px; padding: 6px 10px; }
     .brand { font-size: 15px; }
     .brand .brand-mark { width: 42px; height: 42px; }
-    .editor-controls { order: 2; width: 100%; }
-    .tabs { flex: 1 0 auto; }
-    .tabs button { flex: 1; }
-    .actions { gap: 5px; justify-content: flex-start; margin-left: 0; }
-    .save-state { font-size: 11px; margin-right: 0; }
+    .save-state { font-size: 11px; }
     .actions button, summary { padding-inline: 7px; }
     .ribbon, .formula-bar, .status-bar { padding-inline: 10px; }
     #word-wrap { padding: 12px 8px; }
   }
   @media (max-height: 500px), (max-width: 380px) {
     body { overflow-y: auto; }
-    .topbar { gap: 6px 12px; padding-block: 5px; }
+    .topbar { padding-block: 5px; }
     .editor-ribbon, .pdf-toolbar, .pdf-text-form { flex-wrap: nowrap; }
     .pdf-toolbar, .pdf-text-form { flex: none; overflow-x: auto; scrollbar-width: thin; }
     .pdf-toolbar > *, .pdf-text-form > * { flex: none; }
     #pdf-title { flex: 0 0 12em; margin: 0; font-size: 1rem; }
-    .topbar .menu-panel { max-height: min(46dvh, 20rem); overflow-y: auto; overscroll-behavior: contain; }
+
     .grid-wrap, #word-wrap { min-height: 10rem; }
     #pdf-dialog:not([data-fullscreen]) { min-height: 17rem; }
     #pdf-dialog[data-editing]:not([data-fullscreen]) { min-height: 21rem; }
@@ -411,8 +413,20 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite <button id="app-version" class="brand-version" type="button" aria-haspopup="dialog"
-      aria-controls="app-update-dialog" aria-expanded="false" title="App updates">V.94</button></div>
+  <div class="brand">
+    <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
+    <details id="version-menu" class="menu">
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.95</summary>
+      <div class="menu-panel">
+        <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
+        <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
+        <button id="version-share" type="button" hidden>Share app…</button>
+        <button id="version-copy-link" type="button">Copy app link</button>
+        <p id="version-share-status" role="status" hidden></p>
+        <input id="version-share-link" class="save-as-input" aria-label="OfficeLite share link" type="url" readonly hidden>
+      </div>
+    </details>
+  </div>
   <div class="editor-controls">
     <div class="tabs" role="tablist" aria-label="Editor">
       <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap">Spreadsheet</button>
@@ -2252,7 +2266,20 @@ docPage.addEventListener("paste", event => {
 });
 docPage.addEventListener("drop", event => event.preventDefault());
 
-for (const menu of [fileMenu, markdownMenu]) {
+for (const menu of [fileMenu, markdownMenu, byId("version-menu")]) {
+  const panel = menu.querySelector(".menu-panel");
+  function fitPanel() {
+    if (!menu.open) return;
+    const viewport = document.documentElement;
+    const margin = 8;
+    panel.style.translate = "";
+    const bounds = panel.getBoundingClientRect();
+    const left = Math.max(margin, Math.min(bounds.left, viewport.clientWidth - bounds.width - margin));
+    panel.style.translate = (left - bounds.left) + "px";
+    panel.style.setProperty("--menu-height", Math.max(44, viewport.clientHeight - bounds.top - margin) + "px");
+  }
+  menu.addEventListener("toggle", fitPanel);
+  window.addEventListener("resize", fitPanel);
   document.addEventListener("pointerdown", event => {
     if (!menu.contains(event.target)) menu.open = false;
   });
@@ -13908,6 +13935,12 @@ restorePdfTabPreference();
   const nativeInstall = typeof navigator.install === "function";
   const dialog = byId("app-update-dialog");
   const automatic = byId("app-update-auto");
+  const versionMenu = byId("version-menu");
+  const versionAutomatic = byId("version-update-auto");
+  const versionUpdate = byId("version-update-check");
+  const versionShare = byId("version-share");
+  const versionShareStatus = byId("version-share-status");
+  const versionShareLink = byId("version-share-link");
   const action = byId("app-update-check");
   const status = byId("app-update-status");
   const preference = "office_lite_auto_update";
@@ -14056,10 +14089,9 @@ restorePdfTabPreference();
     }
   });
 
-  byId("welcome-share").addEventListener("click", async () => {
-    pauseWelcome();
-    setWelcomeStatus("");
-    if (navigator.share) {
+  async function shareOfficeLite(copyOnly, report, link) {
+    report("");
+    if (!copyOnly && navigator.share) {
       try {
         await navigator.share({ title: "OfficeLite", url: publicAppUrl });
         return;
@@ -14069,13 +14101,28 @@ restorePdfTabPreference();
     }
     try {
       await navigator.clipboard.writeText(publicAppUrl);
-      setWelcomeStatus("OfficeLite link copied.");
+      report("OfficeLite link copied.");
     } catch {
-      shareLink.value = publicAppUrl;
-      setWelcomeStatus("Copy this link to share OfficeLite.", true);
-      shareLink.select();
+      link.value = publicAppUrl;
+      report("Copy this link to share OfficeLite.", true);
+      link.select();
     }
+  }
+
+  byId("welcome-share").addEventListener("click", () => {
+    pauseWelcome();
+    void shareOfficeLite(false, setWelcomeStatus, shareLink);
   });
+
+  function showVersionShareStatus(text, showLink = false) {
+    versionShareStatus.textContent = text;
+    versionShareStatus.hidden = !text;
+    versionShareLink.hidden = !showLink;
+  }
+
+  versionShare.hidden = typeof navigator.share !== "function";
+  versionShare.addEventListener("click", () => void shareOfficeLite(false, showVersionShareStatus, versionShareLink));
+  byId("version-copy-link").addEventListener("click", () => void shareOfficeLite(true, showVersionShareStatus, versionShareLink));
 
   byId("welcome-about").addEventListener("click", () => {
     pauseWelcome();
@@ -14090,6 +14137,8 @@ restorePdfTabPreference();
   } catch {
     // The default still works for this session if storage is unavailable.
   }
+
+  versionAutomatic.checked = automatic.checked;
 
   function showUpdateStatus(text) {
     status.textContent = text;
@@ -14106,6 +14155,8 @@ restorePdfTabPreference();
     const ready = updateActive || Boolean(registration?.waiting);
     action.disabled = !registration || checking;
     action.textContent = ready ? "Apply update" : "Check for update";
+    versionUpdate.textContent = action.textContent;
+    versionUpdate.disabled = !supported || action.disabled;
     if (text !== undefined) showUpdateStatus(text);
     else if (ready) showUpdateStatus(hasOpenWork()
       ? "Update ready. Save and reopen OfficeLite when you finish your work."
@@ -14117,7 +14168,7 @@ restorePdfTabPreference();
     if (!updateActive || (!automatic.checked && !manualApply) || document.hidden) return;
     reloadTimer = setTimeout(() => {
       if (document.hidden) return;
-      if (hasOpenWork() || dialog.open || welcome.open) {
+      if (hasOpenWork() || dialog.open || welcome.open || versionMenu.open) {
         scheduleUpdateReload();
         return;
       }
@@ -14184,17 +14235,19 @@ restorePdfTabPreference();
   function openUpdateDialog() {
     if (welcome.open) pauseWelcome();
     dialog.showModal();
-    trigger.setAttribute("aria-expanded", "true");
+
     updateControls(supported ? undefined : "Updates are available in the installed app or on the OfficeLite website.");
   }
-  trigger.addEventListener("click", openUpdateDialog);
+  versionUpdate.addEventListener("click", () => {
+    versionMenu.open = false;
+    trigger.focus();
+    openUpdateDialog();
+    action.click();
+  });
   byId("welcome-updates").addEventListener("click", openUpdateDialog);
   byId("app-update-close").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => {
-    trigger.setAttribute("aria-expanded", "false");
-    scheduleUpdateReload();
-  });
-  automatic.disabled = !supported;
+  dialog.addEventListener("close", scheduleUpdateReload);
+  automatic.disabled = versionAutomatic.disabled = !supported;
   updateControls();
   if (!supported) return;
 
@@ -14206,18 +14259,24 @@ restorePdfTabPreference();
     scheduleUpdateReload();
   }
 
-  automatic.addEventListener("change", () => {
-    try {
-      localStorage.setItem(preference, automatic.checked ? "on" : "off");
-    } catch {
-      // Keep the selection for the current session.
-    }
+  function setAutomaticUpdates(enabled) {
+    automatic.checked = versionAutomatic.checked = enabled;
     automaticChanged();
-  });
+  }
+
+  for (const control of [automatic, versionAutomatic]) {
+    control.addEventListener("change", () => {
+      const enabled = control.checked;
+      try {
+        localStorage.setItem(preference, enabled ? "on" : "off");
+      } catch {
+        // Keep the selection for the current session.
+      }
+      setAutomaticUpdates(enabled);
+    });
+  }
   window.addEventListener("storage", event => {
-    if (event.key !== preference) return;
-    automatic.checked = event.newValue !== "off";
-    automaticChanged();
+    if (event.key === preference) setAutomaticUpdates(event.newValue !== "off");
   });
 
   action.addEventListener("click", () => {
