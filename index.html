@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v96-1">
+<meta name="office-lite-build" content="v97-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -158,6 +158,9 @@
   summary::after { content: ""; height: 5px; width: 5px; transform: translateY(-2px) rotate(45deg); border: solid var(--quiet); border-width: 0 1px 1px 0; }
   .menu-panel { position: absolute; z-index: 7; top: calc(100% + 6px); right: 0; min-width: 173px; display: grid; gap: 3px; padding: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); box-shadow: 0 6px 20px #173a251a; }
   .topbar .menu-panel { max-width: calc(100vw - 16px); max-height: var(--menu-height, 68dvh); overflow: auto; overscroll-behavior: contain; }
+  #office-hover-help { position: fixed; z-index: 60; inset: auto; max-width: min(280px, calc(100vw - 16px)); margin: 0;
+    border: 0; border-radius: 5px; padding: 5px 8px; background: #555; color: #fff;
+    font: 600 12px/1.4 system-ui, sans-serif; overflow-wrap: anywhere; pointer-events: none; }
   .menu-panel button { border-color: transparent; text-align: left; }
   .menu-panel .file-shortcut { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .workspace-filename { max-width: 220px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 5px 10px; color: var(--quiet); font-size: 12px; }
@@ -421,7 +424,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.96</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.97</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -509,6 +512,8 @@
     <button id="btn-word" class="primary" hidden>Export Word</button>
   </div>
 </header>
+
+<div id="office-hover-help" role="tooltip" popover="manual" hidden></div>
 
 <div id="excel-tools" class="ribbon editor-ribbon" role="group" aria-label="Spreadsheet tools">
   <button id="btn-sheet-undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
@@ -1445,22 +1450,74 @@ const fileMenu = byId("file-menu");
 const markdownMenu = byId("markdown-menu");
 const fileShortcuts = document.querySelectorAll("[data-file-shortcut]");
 
-const hoverHelpControls = ":is(.topbar, .ribbon, .formula-bar, .workbook-bar, .status-bar, .pdf-toolbar, .pdf-text-form, .welcome-actions, #edit-menu) :is(button, select, summary, input[type='range'], input[type='color'])";
-const generatedHoverHelp = new WeakMap();
-function updateHoverHelp(control) {
-  if (control.title && control.title !== generatedHoverHelp.get(control)) return;
-  const selectedLabel = control.matches("select") ? control.selectedOptions[0]?.textContent : "";
-  const label = control.getAttribute("aria-label") || selectedLabel || control.textContent.trim();
-  if (!label) return;
-  control.title = label;
-  generatedHoverHelp.set(control, label);
+const hoverHelpControls = [
+  ":is(.topbar, .ribbon, .formula-bar, .workbook-bar, .status-bar, .pdf-toolbar, .pdf-text-form, .welcome-actions, #edit-menu) :is(button, select, summary, input[type='range'], input[type='color'])",
+  "#grid [title], #save-state[title], #cell-label[title], #pdf-file-name[title], .pdf-notes [title], .pdf-text-targets [title], #link-preview-url[title]",
+].join(", ");
+const hoverHelp = byId("office-hover-help");
+let hoverTarget, hoverTitle, hoverTimer;
+
+function hideHoverHelp() {
+  clearTimeout(hoverTimer);
+  if (hoverHelp.hidden) return;
+  hoverHelp.hidePopover?.();
+  hoverHelp.hidden = true;
 }
-document.querySelectorAll(hoverHelpControls).forEach(updateHoverHelp);
+
+function clearHoverHelp() {
+  hideHoverHelp();
+  if (hoverTarget?.getAttribute("title") === "") {
+    if (hoverTitle === null) hoverTarget.removeAttribute("title");
+    else hoverTarget.setAttribute("title", hoverTitle);
+  }
+  hoverTarget = null;
+}
+
 document.addEventListener("pointerover", event => {
   if (event.pointerType !== "mouse") return;
   const control = event.target.closest?.(hoverHelpControls);
-  if (control) updateHoverHelp(control);
+  if (control === hoverTarget) return;
+  clearHoverHelp();
+  if (!control) return;
+  const selectedLabel = control.matches("select") ? control.selectedOptions[0]?.textContent : "";
+  const text = (control.title || control.getAttribute("aria-label") || selectedLabel || control.textContent).trim();
+  if (!text) return;
+
+  hoverTarget = control;
+  hoverTitle = control.getAttribute("title");
+  // The app tooltip supplies the same hint while the pointer is over this control.
+  control.setAttribute("title", "");
+  hoverTimer = setTimeout(() => {
+    if (!control.matches(":hover")) return;
+    const container = control.closest("dialog[open], [popover]:popover-open, :fullscreen") || document.body;
+    if (hoverHelp.parentElement !== container) container.append(hoverHelp);
+    hoverHelp.textContent = text;
+    hoverHelp.hidden = false;
+    hoverHelp.showPopover?.();
+
+    const margin = 8;
+    const gap = 6;
+    const anchor = control.getBoundingClientRect();
+    const { width, height } = hoverHelp.getBoundingClientRect();
+    const left = Math.max(margin, Math.min(anchor.left + (anchor.width - width) / 2,
+      document.documentElement.clientWidth - width - margin));
+    const below = anchor.bottom + gap;
+    const top = below + height <= document.documentElement.clientHeight - margin
+      ? below : Math.max(margin, anchor.top - height - gap);
+    hoverHelp.style.left = left + "px";
+    hoverHelp.style.top = top + "px";
+  }, 350);
 });
+document.addEventListener("pointerout", event => {
+  if (hoverTarget && !hoverTarget.contains(event.relatedTarget)) clearHoverHelp();
+});
+document.addEventListener("pointerdown", hideHoverHelp);
+document.addEventListener("scroll", hideHoverHelp, true);
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") hideHoverHelp();
+});
+window.addEventListener("resize", hideHoverHelp);
+window.addEventListener("blur", clearHoverHelp);
 for (const shortcut of fileShortcuts) {
   shortcut.onclick = () => byId(shortcut.dataset.fileShortcut).click();
   if (shortcut.dataset.fileShortcut === "btn-insert-image") {
