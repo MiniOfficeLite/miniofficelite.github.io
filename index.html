@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v95-1">
+<meta name="office-lite-build" content="v96-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -36,6 +36,11 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; min-width: 0; height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; background: var(--canvas); color: var(--ink); }
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  :where(input:not([readonly]), textarea:not([readonly]), [contenteditable="true"], #welcome-share-link, #version-share-link) {
+    -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+  }
+  #fx-input[readonly] { cursor: default; caret-color: transparent; }
   [hidden], .hide { display: none !important; }
   button, select, input { font: inherit; color: inherit; }
   button, select, summary { cursor: pointer; }
@@ -256,7 +261,7 @@
   #sheet-formula-tools { flex: 0 0 auto; }
   .formula-bar { display: flex; align-items: center; gap: 8px; padding: 4px 14px; background: var(--paper); border-bottom: 1px solid var(--line); }
   #btn-formula-keys, #btn-formula-source { flex: 0 0 auto; min-height: 30px; padding: 4px 8px; font-size: 13px; }
-  #cell-label { flex: 0 1 auto; width: var(--address-width, 9ch); max-width: 46%; min-width: 0; min-height: 30px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); font: 650 13px ui-monospace, Consolas, monospace; }
+  #cell-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; width: var(--address-width, 9ch); max-width: 46%; min-width: 0; min-height: 30px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); font: 650 13px ui-monospace, Consolas, monospace; }
   .ribbon-total { width: 128px; min-height: var(--tool-height); padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--quiet); text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ribbon-total.has-total { background: var(--soft); border-color: var(--accent); color: var(--accent); font-weight: 650; }
   .fx-tag { color: var(--accent); font: italic 600 16px Georgia, serif; }
@@ -416,7 +421,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.95</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.96</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -429,9 +434,9 @@
   </div>
   <div class="editor-controls">
     <div class="tabs" role="tablist" aria-label="Editor">
-      <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap">Spreadsheet</button>
-      <button id="btn-mode-word" role="tab" aria-selected="false" aria-controls="word-wrap" tabindex="-1">Document</button>
-      <button id="btn-mode-pdf" role="tab" aria-selected="false" aria-controls="pdf-dialog" tabindex="-1">PDF</button>
+      <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap" title="Open the spreadsheet editor">Spreadsheet</button>
+      <button id="btn-mode-word" role="tab" aria-selected="false" aria-controls="word-wrap" title="Open the document editor" tabindex="-1">Document</button>
+      <button id="btn-mode-pdf" role="tab" aria-selected="false" aria-controls="pdf-dialog" title="Open the PDF reader and editor" tabindex="-1">PDF</button>
     </div>
     <div class="file-shortcuts" role="group" aria-label="File shortcuts">
       <button id="quick-pdf" type="button" title="Export the active editor as PDF">Export PDF</button>
@@ -450,7 +455,7 @@
     </select>
     <button id="btn-edit" aria-haspopup="menu" aria-expanded="false" aria-controls="edit-menu">Edit</button>
     <details id="markdown-menu" class="menu">
-      <summary>Markdown</summary>
+      <summary title="Open Markdown import, copy and export commands">Markdown</summary>
       <div class="menu-panel">
         <button id="btn-open-markdown">Open Markdown…</button>
         <button id="btn-copy-markdown">Copy as Markdown</button>
@@ -460,7 +465,7 @@
     </details>
     <div class="file-controls">
       <details id="file-menu" class="menu">
-        <summary>File</summary>
+        <summary title="Open file and workspace commands">File</summary>
         <div class="menu-panel">
           <div id="current-workspace-filename" data-office-command class="workspace-filename">office-lite-workspace.json</div>
           <button id="btn-uninstall-app" type="button" hidden aria-haspopup="dialog" aria-controls="app-uninstall-dialog">Uninstall OfficeLite…</button>
@@ -756,7 +761,7 @@
 
 <div id="sheet-formula-tools">
   <div class="formula-bar" id="formula-bar">
-    <input id="cell-label" value="A1" aria-label="Selected cell addresses" title="A1" readonly spellcheck="false">
+    <output id="cell-label" aria-label="Selected cell addresses" aria-live="off" title="A1">A1</output>
     <span class="fx-tag" aria-hidden="true">fx</span>
     <input id="fx-input" aria-label="Cell value or formula" placeholder="Enter a value or formula" autocomplete="off" spellcheck="false">
     <button id="btn-formula-source" type="button" hidden>Go to Source</button>
@@ -1439,6 +1444,23 @@ const unmergeOption = mergeSelect.querySelector('[value="unmerge"]');
 const fileMenu = byId("file-menu");
 const markdownMenu = byId("markdown-menu");
 const fileShortcuts = document.querySelectorAll("[data-file-shortcut]");
+
+const hoverHelpControls = ":is(.topbar, .ribbon, .formula-bar, .workbook-bar, .status-bar, .pdf-toolbar, .pdf-text-form, .welcome-actions, #edit-menu) :is(button, select, summary, input[type='range'], input[type='color'])";
+const generatedHoverHelp = new WeakMap();
+function updateHoverHelp(control) {
+  if (control.title && control.title !== generatedHoverHelp.get(control)) return;
+  const selectedLabel = control.matches("select") ? control.selectedOptions[0]?.textContent : "";
+  const label = control.getAttribute("aria-label") || selectedLabel || control.textContent.trim();
+  if (!label) return;
+  control.title = label;
+  generatedHoverHelp.set(control, label);
+}
+document.querySelectorAll(hoverHelpControls).forEach(updateHoverHelp);
+document.addEventListener("pointerover", event => {
+  if (event.pointerType !== "mouse") return;
+  const control = event.target.closest?.(hoverHelpControls);
+  if (control) updateHoverHelp(control);
+});
 for (const shortcut of fileShortcuts) {
   shortcut.onclick = () => byId(shortcut.dataset.fileShortcut).click();
   if (shortcut.dataset.fileShortcut === "btn-insert-image") {
@@ -1769,6 +1791,7 @@ function renderWorkbookTabs() {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = sheet.sheetName;
+    button.title = "Open worksheet " + sheet.sheetName;
     button.setAttribute("aria-current", String(index === workbookSheetIndex));
     button.onclick = () => switchWorkbookSheet(index);
     return [button];
@@ -1919,6 +1942,8 @@ function workspaceData(filename = workspaceFilename) {
 function showSaveState(text, error = false) {
   if (saveState.textContent !== text) saveState.textContent = text;
   saveState.dataset.error = String(error);
+  if (text === "Saved locally") saveState.title = "Your workspace is saved in this browser.";
+  else saveState.removeAttribute("title");
 }
 
 function restoreLocal() {
@@ -3576,7 +3601,7 @@ function updateSelection(showHighlight = true) {
   if (cellLabel.value !== address) {
     cellLabel.value = cellLabel.title = address;
     cellLabel.style.setProperty("--address-width", Math.min(44, Math.max(9, address.length + 3)) + "ch");
-    cellLabel.setSelectionRange(0, 0);
+
   }
   markSelection();
 }
@@ -3882,7 +3907,7 @@ grid.addEventListener("dblclick", event => {
   if (td) editCell(td, td.dataset.id);
 });
 
-document.addEventListener("dblclick", event => {
+excelWrap.addEventListener("dblclick", event => {
   if (currentMode !== "excel" || event.button !== 0 ||
       event.target.closest("#grid td, #grid th, button, input, select, textarea, summary, a, dialog, [contenteditable], [popover]")) return;
   hideSheetCopyOutline();
@@ -4051,6 +4076,9 @@ function commitFormulaBarDraft() {
 }
 
 fxInput.maxLength = MAX_CELL_TEXT;
+fxInput.addEventListener("pointerdown", event => {
+  if (fxInput.readOnly) event.preventDefault();
+});
 fxInput.addEventListener("focus", () => {
   formulaEditGroup = {};
   const preview = fxInput.value;
@@ -5357,6 +5385,9 @@ docPage.addEventListener("contextmenu", event => {
   }
   openEditMenu(event.clientX, event.clientY, { ...captureEditTarget(), link: event.target.closest("a[href]") });
 });
+
+// Assigned Spreadsheet, Document and PDF context menus run on their own surfaces first.
+document.addEventListener("contextmenu", event => event.preventDefault());
 
 function openMenuForKeyboard(event) {
   if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
