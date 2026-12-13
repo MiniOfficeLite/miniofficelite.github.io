@@ -75,6 +75,9 @@
     openWebmail.href = gmailUrl();
     createDraft.hidden = !sender || !mailAttachment || isCreated;
     createDraft.disabled = draftBusy;
+    if (!createDraft.hidden && mailStatus.dataset.state === "ready") {
+      setMailStatus(mailAttachment.name + " is ready. Select Create Gmail draft with attachment.", "ready");
+    }
     mailShare.classList.toggle("primary", createDraft.hidden);
   }
 
@@ -244,17 +247,17 @@
     if (!file || draftBusy || completedDraft?.file === file && completedDraft.email === sender?.email) return;
     if (!sender) {
       syncControls();
-      mailStatus.textContent = "Reconnect Gmail to create this draft.";
+      setMailStatus("Reconnect Gmail to create this draft.", "error");
       return;
     }
     if (file.size > attachmentLimit) {
-      mailStatus.textContent = "This attachment exceeds OfficeLite’s 24 MB Gmail limit. Choose a smaller file or use Share file when available.";
+      setMailStatus("This attachment exceeds OfficeLite’s 24 MB Gmail limit. Choose a smaller file or use Share file when available.", "error");
       return;
     }
     draftBusy = true;
     syncControls();
     closeMail.disabled = mailPrepare.disabled = mailScope.disabled = mailFormat.disabled = mailSavedFile.disabled = true;
-    mailStatus.textContent = "Creating a draft in " + sender.email + "…";
+    setMailStatus("Creating a draft in " + sender.email + "…", "working");
     try {
       const raw = await encodeGmailDraft(file, sender.email);
       const response = await googleRequest("https://gmail.googleapis.com/gmail/v1/users/me/drafts", sender.token, {
@@ -264,21 +267,22 @@
       });
       if (response.status === 401) {
         account = null;
-        mailStatus.textContent = "Your Gmail session expired. Reconnect email and try again.";
+        setMailStatus("Your Gmail session expired. Reconnect email and try again.", "error");
         return;
       }
       if (!response.ok) {
-        mailStatus.textContent = response.status === 403
+        const message = response.status === 403
           ? "Gmail blocked draft creation. Check the granted permission, Gmail API setup or company policy."
           : response.status >= 500
             ? "Gmail did not confirm the draft. Check Gmail Drafts before trying again."
             : "Gmail could not create a draft with this attachment.";
+        setMailStatus(message, "error");
         return;
       }
       completedDraft = { file, email: sender.email };
-      mailStatus.textContent = "Draft created in " + sender.email + ". Open Gmail Drafts to choose a recipient and send.";
+      setMailStatus("Draft created in " + sender.email + ". Open Gmail Drafts to choose a recipient and send.", "ready");
     } catch {
-      mailStatus.textContent = "Gmail did not confirm the draft. Check Gmail Drafts before trying again.";
+      setMailStatus("Gmail did not confirm the draft. Check Gmail Drafts before trying again.", "error");
     } finally {
       draftBusy = false;
       closeMail.disabled = mailPrepare.disabled = mailScope.disabled = mailFormat.disabled = mailSavedFile.disabled = false;

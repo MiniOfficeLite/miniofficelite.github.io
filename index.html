@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v102-1">
+<meta name="office-lite-build" content="v103-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -312,6 +312,9 @@
   .mail-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-block: 12px; }
   .mail-options select { width: 100%; padding-inline: 7px; }
   #mail-status, #mail-gmail-state, #gmail-setup-status { overflow-wrap: anywhere; }
+  #mail-status[data-state] { padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+  #mail-status[data-state="ready"] { color: var(--accent); }
+  #mail-status[data-state="error"] { color: var(--danger); }
   .mail-heading, .gmail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
   .mail-heading { justify-content: space-between; margin-bottom: 12px; }
   .mail-heading #mail-title { margin: 0; }
@@ -461,7 +464,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.102</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.103</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1066,7 +1069,7 @@
     <button id="mail-connect" type="button" aria-haspopup="dialog" aria-controls="gmail-setup" hidden>Connect email</button>
   </div>
   <p id="mail-gmail-state" role="status" hidden></p>
-  <form id="mail-form">
+  <div id="mail-options">
     <div class="mail-options">
       <label for="mail-scope">Include
         <select id="mail-scope">
@@ -1089,9 +1092,9 @@
     <p id="mail-status" role="status"></p>
     <div class="dialog-actions">
       <button id="mail-close" type="button">Close</button>
-      <button id="mail-prepare" class="primary" type="submit">Prepare attachment</button>
+      <button id="mail-prepare" class="primary" type="button">Prepare attachment</button>
     </div>
-  </form>
+  </div>
   <div id="mail-actions" class="dialog-actions" hidden>
     <button id="mail-gmail-draft" class="primary" type="button" hidden>Create Gmail draft with attachment</button>
     <a id="mail-gmail-drafts" href="https://mail.google.com/" target="_blank" rel="noopener noreferrer" hidden>Open Gmail Drafts</a>
@@ -14082,7 +14085,6 @@ function savePdfLocally(name) {
 
 const mailButton = byId("mail-file");
 const mailDialog = byId("mail-dialog");
-const mailForm = byId("mail-form");
 const mailScope = byId("mail-scope");
 const mailFormat = byId("mail-format");
 const mailSavedFile = byId("mail-saved-file");
@@ -14098,8 +14100,18 @@ const mailPreviewShare = byId("mail-preview-share");
 let mailSource, mailAttachment, mailPreviewFile, mailPreviewUrl, mailRequest = 0;
 
 function canShareMailFile(file) {
-  return typeof navigator.share === "function" &&
-    (typeof navigator.canShare !== "function" || navigator.canShare({ files: [file] }));
+  if (typeof navigator.share !== "function") return false;
+  try {
+    return typeof navigator.canShare !== "function" || navigator.canShare({ files: [file] });
+  } catch {
+    return false;
+  }
+}
+
+function setMailStatus(message, state = "") {
+  mailStatus.textContent = message;
+  if (state) mailStatus.dataset.state = state;
+  else delete mailStatus.dataset.state;
 }
 
 function clearMailPreview() {
@@ -14114,7 +14126,7 @@ function clearMailPreview() {
 }
 
 function mailName(name) {
-  return (name || "OfficeLite").replace(/(?:-workspace)?\.(?:json|xlsx|docx|pdf)$/i, "")
+  return (name || "OfficeLite").replace(/(?:-workspace)?\.(?:json|xlsx|docx|pdf|rtf|txt|md|markdown)$/i, "")
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 120) || "OfficeLite";
 }
 
@@ -14337,14 +14349,14 @@ async function mailWorkbookImages(models) {
     if (total > 80 * 1024 * 1024) throw new Error("The worksheet images are too large for one attachment. Choose Excel or the current worksheet.");
     images[(index + 1) + "-" + mailName(model.sheetName) + ".png"] = await image.arrayBuffer();
   }
-  return new File([zipParts(images, "application/zip")], mailName(workspaceFilename) + "-worksheets.zip", { type: "application/zip" });
+  return new File([zipParts(images, "application/zip")], mailName(editorFileNames.excel || workspaceFilename) + "-worksheets.zip", { type: "application/zip" });
 }
 
 async function makeMailAttachment(source, scope, image) {
   const selected = scope === "selection";
   if (source.mode === "pdf") return mailPdfAttachment(source, selected, image);
   if (source.mode === "word") {
-    const name = mailName(workspaceFilename) + (selected ? "-selection" : "");
+    const name = mailName(editorFileNames.word || workspaceFilename) + (selected ? "-selection" : "");
     if (!image) {
       const blob = selected ? makeWordDocument([source.selection]) : makeWordDocument();
       return new File([blob], name + ".docx", { type: DOCX_TYPE });
@@ -14358,7 +14370,7 @@ async function makeMailAttachment(source, scope, image) {
     return new File([await mailHtmlPng(content, 760)], name + ".png", { type: "image/png" });
   }
   if (image && scope === "current" && source.sheets.length > 1) return mailWorkbookImages(source.sheets);
-  const name = mailName(selected || image ? sheetName : workspaceFilename) + (selected ? "-selection" : "");
+  const name = mailName(selected || image ? sheetName : editorFileNames.excel || workspaceFilename) + (selected ? "-selection" : "");
   if (!image) {
     const blob = selected ? selectedMailWorksheet(source.selection) : await makeWorkbook();
     return new File([blob], name + ".xlsx", { type: XLSX_TYPE });
@@ -14381,6 +14393,8 @@ function refreshMailOptions() {
   mailActions.hidden = true;
   clearMailPreview();
   mailDialog.dispatchEvent(new Event("office-mail-attachment"));
+  delete mailStatus.dataset.state;
+  mailPrepare.textContent = "Prepare attachment";
   const saved = mailScope.value === "saved";
   byId("mail-saved-field").hidden = !saved;
   byId("mail-format-field").hidden = saved;
@@ -14453,9 +14467,8 @@ mailDialog.addEventListener("close", () => {
   clearMailPreview();
   mailDialog.dispatchEvent(new Event("office-mail-attachment"));
 });
-mailForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  if (mailPrepare.disabled) return;
+mailPrepare.addEventListener("click", async () => {
+  if (mailPrepare.disabled || !mailDialog.open || !mailSource) return;
   const request = ++mailRequest;
   const saved = mailScope.value === "saved";
   mailPrepare.disabled = mailScope.disabled = mailFormat.disabled = mailSavedFile.disabled = true;
@@ -14463,7 +14476,8 @@ mailForm.addEventListener("submit", async event => {
   mailAttachment = null;
   clearMailPreview();
   mailDialog.dispatchEvent(new Event("office-mail-attachment"));
-  mailStatus.textContent = "Preparing attachment…";
+  mailPrepare.textContent = "Preparing…";
+  setMailStatus("Preparing attachment…", "working");
   try {
     const file = saved ? mailSavedFile.files[0] : await makeMailAttachment(mailSource, mailScope.value, mailFormat.value === "image");
     if (!file) throw new Error("Choose a saved file from your device.");
@@ -14477,13 +14491,20 @@ mailForm.addEventListener("submit", async event => {
         ? "Open in OfficeLite to try sharing a PNG preview."
         : "This browser has no direct share option for this attachment.";
     }
-    mailStatus.textContent = file.name + " is ready. " + nextStep;
+    setMailStatus(file.name + " is ready. " + nextStep, "ready");
     mailActions.hidden = false;
     mailDialog.dispatchEvent(new Event("office-mail-attachment"));
+    mailActions.scrollIntoView({ block: "nearest" });
   } catch (error) {
-    if (request === mailRequest) mailStatus.textContent = error.message || "Could not prepare the attachment.";
+    if (request !== mailRequest) return;
+    const hint = !saved && mailScope.value === "current" && mailSource.mode === "excel"
+      ? " Choose Saved file to attach an existing Excel file." : "";
+    setMailStatus("Could not prepare the attachment. " + (error.message || "") + hint, "error");
   } finally {
-    if (request === mailRequest) mailPrepare.disabled = mailScope.disabled = mailFormat.disabled = mailSavedFile.disabled = false;
+    if (request === mailRequest) {
+      mailPrepare.textContent = "Prepare attachment";
+      mailPrepare.disabled = mailScope.disabled = mailFormat.disabled = mailSavedFile.disabled = false;
+    }
   }
 });
 mailPreviewOpen.addEventListener("click", async () => {
@@ -14534,7 +14555,7 @@ async function shareMailFile(file) {
     await navigator.share({ files: [file] });
   } catch (error) {
     if (error.name !== "AbortError" && mailDialog.open && request === mailRequest) {
-      mailStatus.textContent = "The share menu could not open for this file. Try sharing again or open a blank email draft.";
+      setMailStatus("The share menu could not open for this file. Try sharing again or use a connected Gmail account.", "error");
     }
   } finally {
     mailShare.disabled = mailPreviewShare.disabled = false;
@@ -15076,6 +15097,6 @@ restorePdfTabPreference();
   }, { once: true });
 })();
 </script>
-<script src="./mail-gmail.js?v=102"></script>
+<script src="./mail-gmail.js?v=103"></script>
 </body>
 </html>
