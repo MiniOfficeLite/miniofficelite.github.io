@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v98-1">
+<meta name="office-lite-build" content="v99-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -296,6 +296,10 @@
   .mail-options select { width: 100%; padding-inline: 7px; }
   #mail-status { overflow-wrap: anywhere; }
   #mail-actions { flex-wrap: wrap; justify-content: flex-start; }
+  #mail-preview { margin: 12px 0 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+  #mail-preview-image { display: block; max-width: 100%; max-height: 36dvh; margin: 0 auto; object-fit: contain; }
+  #mail-preview-caption { margin-top: 6px; color: var(--quiet); font-size: 13px; }
+  #mail-preview-share { margin-top: 8px; }
   #mail-open-draft { display: inline-flex; align-items: center; padding-inline: 9px; color: var(--accent); }
   .status-bar #status-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body[data-pdf-tab] :is(#status-msg, #selection-stats) { display: none; }
@@ -429,7 +433,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.98</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.99</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1054,9 +1058,15 @@
   </form>
   <div id="mail-actions" class="dialog-actions" hidden>
     <button id="mail-share" class="primary" type="button">Share file…</button>
+    <button id="mail-preview-open" type="button" aria-controls="mail-preview" aria-expanded="false">Open in OfficeLite</button>
+    <a id="mail-open-draft" href="mailto:?subject=OfficeLite%20attachment" title="Open a blank draft in your default mail app">Open email draft</a>
     <button id="mail-download" type="button">Download attachment</button>
-    <a id="mail-open-draft" href="mailto:?subject=OfficeLite%20attachment">Open email draft</a>
   </div>
+  <figure id="mail-preview" hidden>
+    <img id="mail-preview-image" alt="Preview of the attachment in OfficeLite">
+    <figcaption id="mail-preview-caption"></figcaption>
+    <button id="mail-preview-share" class="primary" type="button" hidden>Share preview image…</button>
+  </figure>
 </dialog>
 
 <dialog id="pdf-save-as-dialog" class="clipboard-dialog" aria-labelledby="pdf-save-as-title">
@@ -13961,7 +13971,28 @@ const mailStatus = byId("mail-status");
 const mailActions = byId("mail-actions");
 const mailShare = byId("mail-share");
 const mailPrepare = byId("mail-prepare");
-let mailSource, mailAttachment, mailRequest = 0;
+const mailPreviewOpen = byId("mail-preview-open");
+const mailPreview = byId("mail-preview");
+const mailPreviewImage = byId("mail-preview-image");
+const mailPreviewCaption = byId("mail-preview-caption");
+const mailPreviewShare = byId("mail-preview-share");
+let mailSource, mailAttachment, mailPreviewFile, mailPreviewUrl, mailRequest = 0;
+
+function canShareMailFile(file) {
+  return typeof navigator.share === "function" &&
+    (typeof navigator.canShare !== "function" || navigator.canShare({ files: [file] }));
+}
+
+function clearMailPreview() {
+  if (mailPreviewUrl) URL.revokeObjectURL(mailPreviewUrl);
+  mailPreviewFile = mailPreviewUrl = null;
+  mailPreviewImage.removeAttribute("src");
+  mailPreviewCaption.textContent = "";
+  mailPreview.hidden = mailPreviewShare.hidden = true;
+  mailPreviewOpen.disabled = false;
+  mailPreviewOpen.textContent = "Open in OfficeLite";
+  mailPreviewOpen.setAttribute("aria-expanded", "false");
+}
 
 function mailName(name) {
   return (name || "OfficeLite").replace(/(?:-workspace)?\.(?:json|xlsx|docx|pdf)$/i, "")
@@ -14062,7 +14093,7 @@ async function mailPdfPicture(page, region, highQuality) {
   return mailCanvasPng(canvas);
 }
 
-async function mailPdfAttachment(source, selected, image) {
+async function mailPdfAttachment(source, selected, image, preview = false) {
   const { session, region, original } = source;
   const name = mailName(session.name);
   const bytes = !session.notes.length || (original && (selected || image)) ? session.bytes : await buildPdfDownload(session);
@@ -14081,9 +14112,11 @@ async function mailPdfAttachment(source, selected, image) {
       pdf.addPage([png.width, png.height]).drawImage(png, { x: 0, y: 0 });
       return new File([await pdf.save()], name + "-selection.pdf", { type: "application/pdf" });
     }
-    if (document.numPages === 1) {
-      const picture = await mailPdfPicture(await document.getPage(1), null, session.canPrintHighQuality);
-      return new File([picture], name + ".png", { type: "image/png" });
+    if (preview || document.numPages === 1) {
+      const page = preview ? session.page : 1;
+      const picture = await mailPdfPicture(await document.getPage(page), null, session.canPrintHighQuality);
+      const suffix = document.numPages > 1 ? "-page-" + page : "";
+      return new File([picture], name + suffix + ".png", { type: "image/png" });
     }
     const images = Object.create(null);
     let total = 0;
@@ -14227,6 +14260,7 @@ async function makeMailAttachment(source, scope, image) {
 function refreshMailOptions() {
   mailAttachment = null;
   mailActions.hidden = true;
+  clearMailPreview();
   const selected = mailScope.value === "selection";
   const image = mailFormat.value === "image";
   const pdf = mailSource.mode === "pdf";
@@ -14243,7 +14277,7 @@ function refreshMailOptions() {
   else if (mailPrepare.disabled) mailStatus.textContent = "This PDF’s permissions restrict copying. Choose the PDF file.";
   else if (selected && mailSource.mode === "excel" && !image) mailStatus.textContent = "The Excel selection includes its displayed results and formatting.";
   else if (selected && pdf && !image) mailStatus.textContent = "The PDF will contain a snapshot of the selected area.";
-  else mailStatus.textContent = "";
+  else mailStatus.textContent = "Prepare the attachment, then select Share file and choose an available mail app.";
 }
 
 mailButton.addEventListener("mousedown", event => event.preventDefault());
@@ -14285,6 +14319,7 @@ mailDialog.addEventListener("close", () => {
   mailAttachment = mailSource = null;
   mailScope.disabled = mailFormat.disabled = false;
   mailActions.hidden = true;
+  clearMailPreview();
 });
 mailForm.addEventListener("submit", async event => {
   event.preventDefault();
@@ -14292,14 +14327,21 @@ mailForm.addEventListener("submit", async event => {
   mailPrepare.disabled = mailScope.disabled = mailFormat.disabled = true;
   mailActions.hidden = true;
   mailAttachment = null;
+  clearMailPreview();
   mailStatus.textContent = "Preparing attachment…";
   try {
     const file = await makeMailAttachment(mailSource, mailScope.value, mailFormat.value === "image");
     if (request !== mailRequest) return;
     mailAttachment = file;
-    mailShare.hidden = !navigator.canShare?.({ files: [file] }) || typeof navigator.share !== "function";
-    mailStatus.textContent = file.name + " is ready. " + (mailShare.hidden
-      ? "Download it, then attach it to your email." : "Choose your mail app when sharing, or download the attachment.");
+    mailShare.hidden = !canShareMailFile(file);
+    mailPreviewOpen.hidden = mailSource.mode === "pdf" && !mailSource.session.canCopy;
+    let nextStep = "Select Share file and choose a mail app.";
+    if (mailShare.hidden) {
+      nextStep = typeof navigator.share === "function" && file.type !== "image/png" && !mailPreviewOpen.hidden
+        ? "Open in OfficeLite to try sharing a PNG preview."
+        : "This browser has no direct share option for this attachment.";
+    }
+    mailStatus.textContent = file.name + " is ready. " + nextStep;
     mailActions.hidden = false;
   } catch (error) {
     if (request === mailRequest) mailStatus.textContent = error.message || "Could not prepare the attachment.";
@@ -14307,14 +14349,63 @@ mailForm.addEventListener("submit", async event => {
     if (request === mailRequest) mailPrepare.disabled = mailScope.disabled = mailFormat.disabled = false;
   }
 });
-mailShare.addEventListener("click", async () => {
+mailPreviewOpen.addEventListener("click", async () => {
   if (!mailAttachment) return;
+  if (!mailPreview.hidden) {
+    clearMailPreview();
+    return;
+  }
+  const request = mailRequest;
+  const attachment = mailAttachment;
+  const scope = mailScope.value;
+  const selected = scope === "selection";
+  mailPreviewOpen.disabled = true;
   try {
-    await navigator.share({ files: [mailAttachment] });
-  } catch (error) {
-    if (error.name !== "AbortError" && mailDialog.open) mailStatus.textContent = "Download the attachment and add it to your email.";
+    const image = attachment.type === "image/png" ? attachment
+      : mailSource.mode === "pdf" ? await mailPdfAttachment({ ...mailSource, original: attachment.type !== "application/pdf" && mailSource.original }, selected, true, true)
+        : await makeMailAttachment(mailSource, selected ? "selection" : "worksheet", true);
+    if (request !== mailRequest || mailAttachment !== attachment) return;
+    let caption = "Attachment preview";
+    if (!selected && mailSource.mode === "excel" && scope !== "worksheet" && mailSource.sheets.length > 1) {
+      caption = "Current worksheet preview";
+    }
+    if (!selected && mailSource.mode === "pdf" && mailSource.session.doc.numPages > 1) {
+      caption = "Page " + mailSource.session.page + " preview";
+    }
+    mailPreviewFile = image;
+    mailPreviewUrl = URL.createObjectURL(image);
+    mailPreviewImage.src = mailPreviewUrl;
+    mailPreviewCaption.textContent = caption;
+    mailPreviewShare.hidden = image === attachment || !canShareMailFile(image);
+    mailPreview.hidden = false;
+    mailPreviewOpen.textContent = "Close preview";
+    mailPreviewOpen.setAttribute("aria-expanded", "true");
+  } catch {
+    if (request === mailRequest && mailAttachment === attachment) {
+      mailStatus.textContent = "Could not open this preview in OfficeLite.";
+    }
+  } finally {
+    if (request === mailRequest && mailAttachment === attachment) mailPreviewOpen.disabled = false;
   }
 });
+
+async function shareMailFile(file) {
+  if (!file) return;
+  const request = mailRequest;
+  mailShare.disabled = mailPreviewShare.disabled = true;
+  try {
+    await navigator.share({ files: [file] });
+  } catch (error) {
+    if (error.name !== "AbortError" && mailDialog.open && request === mailRequest) {
+      mailStatus.textContent = "The share menu could not open for this file. Try sharing again or open a blank email draft.";
+    }
+  } finally {
+    mailShare.disabled = mailPreviewShare.disabled = false;
+  }
+}
+
+mailShare.addEventListener("click", () => void shareMailFile(mailAttachment));
+mailPreviewShare.addEventListener("click", () => void shareMailFile(mailPreviewFile));
 byId("mail-download").addEventListener("click", () => {
   if (mailAttachment) downloadFile(mailAttachment.name, mailAttachment.type, mailAttachment);
 });
