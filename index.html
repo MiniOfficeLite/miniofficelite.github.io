@@ -62,7 +62,7 @@
   #pdf-dialog { display: flex; flex: 1; min-height: 0; min-width: 0; }
   #pdf-dialog[data-fullscreen] { position: fixed; inset: 0; z-index: 30; }
   #pdf-empty { display: grid; place-items: center; min-height: 100%; margin: 0; color: var(--quiet); text-align: center; }
-  body[data-pdf-tab] :is(.file-shortcuts, #save-state, #btn-edit, #markdown-menu, #btn-xls, #btn-word, .status-bar, [data-office-command]),
+  body[data-pdf-tab] :is(.file-shortcuts, #save-state, #btn-edit, #markdown-menu, #btn-xls, #btn-word, [data-office-command]),
   body:not([data-pdf-tab]) [data-pdf-command] { display: none !important; }
   #pdf-reader { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--paper); }
   #pdf-reader:fullscreen { width: 100%; height: 100%; color: var(--ink); }
@@ -228,6 +228,22 @@
   .workbook-tabs { display: flex; flex: 1; min-width: 0; gap: 4px; overflow-x: auto; }
   .workbook-tabs button { flex: none; padding: 4px 12px; }
   .workbook-tabs button[aria-current="true"] { font-weight: 700; border-color: #138067; }
+  .workbook-actions, .view-zoom { display: flex; align-items: center; gap: 6px; }
+  .workbook-actions { flex: none; }
+  .workbook-actions button { padding-inline: 8px; }
+  .view-zoom { flex: none; margin-inline-start: auto; color: var(--ink); }
+  .view-zoom input { margin: 0; width: clamp(90px, 14vw, 155px); accent-color: var(--accent); cursor: pointer; }
+  .view-zoom button { min-width: 54px; padding: 3px 5px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .file-controls { display: flex; flex: none; align-items: center; gap: 6px; }
+  .print-shortcut { display: grid; place-items: center; min-width: 36px; padding: 5px; }
+  .print-shortcut svg { width: 18px; height: 18px; }
+  .status-bar #status-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body[data-pdf-tab] :is(#status-msg, #selection-stats) { display: none; }
+  @media (max-width: 648px) {
+    .workbook-bar { flex-wrap: wrap; column-gap: 6px; row-gap: 2px; padding-inline: 8px; }
+    .workbook-protection:empty { display: none; }
+    .workbook-tabs { min-width: 7em; }
+  }
   .workbook-protection { color: var(--quiet); white-space: nowrap; font-size: 12px; }
   body[data-pdf-tab] .workbook-bar { display: none; }
   #grid { table-layout: fixed; border-collapse: collapse; }
@@ -341,7 +357,7 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="brand-mark" aria-hidden="true">OL</span>Office Lite <span class="brand-version">V.82</span></div>
+  <div class="brand"><span class="brand-mark" aria-hidden="true">OL</span>Office Lite <span class="brand-version">V.83</span></div>
   <div class="editor-controls">
     <div class="tabs" role="tablist" aria-label="Editor">
       <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap">Spreadsheet</button>
@@ -350,7 +366,7 @@
     </div>
     <div class="file-shortcuts" role="group" aria-label="File shortcuts">
       <button id="quick-pdf" type="button" title="Export the active editor as PDF">Export PDF</button>
-      <button id="quick-new" type="button" data-file-shortcut="btn-new-editor">New Sheet</button>
+      <button id="quick-new" type="button" data-file-shortcut="btn-new-editor">New Workbook</button>
       <button id="quick-open" type="button" data-file-shortcut="btn-open-xlsx" title="Open an Excel workbook (.xlsx)">Open</button>
       <button type="button" data-file-shortcut="btn-save" title="Save the workspace in this browser">Save</button>
       <button type="button" data-file-shortcut="btn-insert-image">Insert Image…</button>
@@ -373,32 +389,40 @@
         <button id="btn-save-as-markdown">Save As Markdown…</button>
       </div>
     </details>
-    <details id="file-menu" class="menu">
-      <summary>File</summary>
-      <div class="menu-panel">
-        <div id="current-workspace-filename" data-office-command class="workspace-filename">office-lite-workspace.json</div>
-        <button id="btn-new-editor" data-office-command>New Sheet</button>
-        <button id="btn-new-pdf" data-pdf-command type="button">New PDF</button>
-        <button id="btn-open-xlsx" data-office-command title="Open an Excel workbook (.xlsx)">Open Excel Workbook…</button>
-        <button id="btn-open-document" data-office-command hidden title="Word (.docx), WordPad (.rtf), text (.txt), or Markdown (.md)">Open Document…</button>
-        <button id="btn-open-pdf" data-pdf-command type="button">Open PDF…</button>
-        <button id="btn-load" data-office-command>Open workspace</button>
-        <button id="btn-save" data-office-command class="file-shortcut" title="Save the workspace in this browser">Save <span class="shortcut" aria-hidden="true">This browser · Ctrl+S</span></button>
-        <button id="file-save-pdf" data-pdf-command type="button" class="file-shortcut" title="Save the PDF and its edits in this browser" disabled>Save PDF <span class="shortcut" aria-hidden="true">This browser · Ctrl+S</span></button>
-        <button id="btn-save-as" data-office-command class="file-shortcut">Save As… <span class="shortcut" aria-hidden="true">Ctrl+Shift+S</span></button>
-        <button id="file-save-pdf-as" data-pdf-command type="button" class="file-shortcut" disabled>Save PDF As… <span class="shortcut" aria-hidden="true">Ctrl+Shift+S</span></button>
-        <button id="btn-print-file" type="button" class="file-shortcut">Print File… <span class="shortcut" aria-hidden="true">Ctrl+P</span></button>
-        <button id="btn-view-pdf" data-pdf-command type="button">View PDF</button>
-        <button id="btn-edit-pdf" data-pdf-command type="button">Edit PDF</button>
-        <button id="file-convert-pdf-word" data-pdf-command type="button" disabled>Convert to Word…</button>
-        <button id="btn-export-pdf" data-office-command type="button">Export PDF…</button>
-        <button id="btn-insert-image" data-office-command>Insert Image…</button>
-        <button id="btn-csv" data-office-command>Download CSV</button>
-        <button id="btn-download-markdown" data-office-command>Download Markdown (.md)</button>
-        <button id="btn-download-zip" data-office-command>Download as ZIP</button>
-        <button id="btn-clear" data-office-command class="danger">Clear spreadsheet</button>
-      </div>
-    </details>
+    <div class="file-controls">
+      <details id="file-menu" class="menu">
+        <summary>File</summary>
+        <div class="menu-panel">
+          <div id="current-workspace-filename" data-office-command class="workspace-filename">office-lite-workspace.json</div>
+          <button id="btn-new-editor" data-office-command>New Workbook</button>
+          <button id="btn-new-pdf" data-pdf-command type="button">New PDF</button>
+          <button id="btn-open-xlsx" data-office-command title="Open an Excel workbook (.xlsx)">Open Excel Workbook…</button>
+          <button id="btn-open-document" data-office-command hidden title="Word (.docx), WordPad (.rtf), text (.txt), or Markdown (.md)">Open Document…</button>
+          <button id="btn-open-pdf" data-pdf-command type="button">Open PDF…</button>
+          <button id="btn-load" data-office-command>Open workspace</button>
+          <button id="btn-save" data-office-command class="file-shortcut" title="Save the workspace in this browser">Save <span class="shortcut" aria-hidden="true">This browser · Ctrl+S</span></button>
+          <button id="file-save-pdf" data-pdf-command type="button" class="file-shortcut" title="Save the PDF and its edits in this browser" disabled>Save PDF <span class="shortcut" aria-hidden="true">This browser · Ctrl+S</span></button>
+          <button id="btn-save-as" data-office-command class="file-shortcut">Save As… <span class="shortcut" aria-hidden="true">Ctrl+Shift+S</span></button>
+          <button id="file-save-pdf-as" data-pdf-command type="button" class="file-shortcut" disabled>Save PDF As… <span class="shortcut" aria-hidden="true">Ctrl+Shift+S</span></button>
+          <button id="btn-print-file" type="button" class="file-shortcut">Print File… <span class="shortcut" aria-hidden="true">Ctrl+P</span></button>
+          <button id="btn-view-pdf" data-pdf-command type="button">View PDF</button>
+          <button id="btn-edit-pdf" data-pdf-command type="button">Edit PDF</button>
+          <button id="file-convert-pdf-word" data-pdf-command type="button" disabled>Convert to Word…</button>
+          <button id="btn-export-pdf" data-office-command type="button">Export PDF…</button>
+          <button id="btn-insert-image" data-office-command>Insert Image…</button>
+          <button id="btn-csv" data-office-command>Download CSV</button>
+          <button id="btn-download-markdown" data-office-command>Download Markdown (.md)</button>
+          <button id="btn-download-zip" data-office-command>Download as ZIP</button>
+          <button id="btn-clear" data-office-command class="danger">Clear spreadsheet</button>
+        </div>
+      </details>
+      <button id="quick-print" class="print-shortcut" type="button" aria-label="Print File" title="Print File (Ctrl+P)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M6 18H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2M6 11V3h12v8"/>
+          <path d="M6 15h12v6H6z"/>
+        </svg>
+      </button>
+    </div>
     <input type="file" id="file-input" accept=".json,application/json" hidden>
     <input type="file" id="markdown-file-input" accept=".md,.markdown,text/markdown" hidden>
     <input type="file" id="pdf-file-input" accept=".pdf,application/pdf" hidden>
@@ -696,15 +720,26 @@
 </div>
 <div id="workbook-bar" class="workbook-bar" hidden>
   <nav id="workbook-tabs" class="workbook-tabs" aria-label="Worksheets"></nav>
+  <div id="workbook-actions" class="workbook-actions" role="group" aria-label="Manage worksheets">
+    <button id="add-worksheet" type="button" title="Add a blank worksheet to this workbook">Add Sheet</button>
+    <button id="delete-worksheet" type="button">Delete Sheet</button>
+  </div>
   <span id="workbook-protection" class="workbook-protection"></span>
 </div>
 <div id="word-wrap" role="tabpanel" aria-labelledby="btn-mode-word" hidden>
   <div id="doc-page" contenteditable="true" role="textbox" aria-label="Document text" aria-multiline="true"><p><br></p></div>
 </div>
-<footer class="status-bar">
-  <span id="status-msg" role="status">Hold Ctrl while clicking cells or headers to add to a selection.</span>
-  <span id="selection-stats"></span>
-</footer>
+
+<dialog id="delete-worksheet-dialog" class="clipboard-dialog" aria-labelledby="delete-worksheet-title" aria-describedby="delete-worksheet-message">
+  <form method="dialog">
+    <h2 id="delete-worksheet-title">Delete worksheet?</h2>
+    <p id="delete-worksheet-message"></p>
+    <div class="dialog-actions">
+      <button type="submit" value="cancel" autofocus>Cancel</button>
+      <button type="submit" value="delete" class="danger">Delete Sheet</button>
+    </div>
+  </form>
+</dialog>
 
 <section id="pdf-dialog" role="tabpanel" aria-labelledby="btn-mode-pdf" hidden>
  <div id="pdf-reader">
@@ -729,6 +764,7 @@
       <option value="1.5">150%</option>
       <option value="2">200%</option>
       <option value="3">300%</option>
+      <option value="custom" hidden disabled>Custom</option>
     </select>
     <button id="pdf-fullscreen" type="button">Full Screen</button>
     <button id="pdf-original" type="button" aria-pressed="false">Original View</button>
@@ -768,6 +804,16 @@
   <p id="pdf-message" role="status"></p>
  </div>
 </section>
+<footer class="status-bar">
+  <span id="status-msg" role="status">Hold Ctrl while clicking cells or headers to add to a selection.</span>
+  <span id="selection-stats"></span>
+  <div class="view-zoom" role="group" aria-label="View zoom">
+    <label for="office-zoom">Zoom</label>
+    <input id="office-zoom" type="range" min="0" max="100" value="50" list="office-zoom-ticks" aria-valuetext="100%">
+    <datalist id="office-zoom-ticks"><option value="50" label="100%"></option></datalist>
+    <button id="office-zoom-reset" type="button" aria-label="Reset zoom to 100%" title="Reset zoom to 100%">100%</button>
+  </div>
+</footer>
 <dialog id="pdf-save-as-dialog" class="clipboard-dialog" aria-labelledby="pdf-save-as-title">
   <h2 id="pdf-save-as-title">Save PDF As</h2>
   <form id="pdf-save-as-form">
@@ -940,7 +986,7 @@
   <p id="new-editor-message"></p>
   <form method="dialog" class="dialog-actions">
     <button type="submit" value="cancel" autofocus>Cancel</button>
-    <button id="new-editor-confirm" type="submit" value="new" class="primary">New Sheet</button>
+    <button id="new-editor-confirm" type="submit" value="new" class="primary">New Workbook</button>
   </form>
 </dialog>
 
@@ -1156,6 +1202,9 @@ let sheetName = DEFAULT_SHEET_NAME;
 let workbookSheets = null;
 let workbookSheetIndex = 0;
 let workbookSource = "";
+let workbookStructureLocked = false;
+let deletedWorksheetNames = [];
+let viewZoom = { excel: 100, word: 100 };
 let sheetDetails = {};
 let rowHeights = Object.create(null);
 let columnWidths = Object.create(null);
@@ -1357,7 +1406,9 @@ function cleanStyle(value) {
 }
 
 function readWorkspace(value) {
-  const active = readSheetState(value);
+  const active = { ...readSheetState(value), viewZoom: {
+    excel: validViewZoom(value.viewZoom?.excel), word: validViewZoom(value.viewZoom?.word)
+  } };
   if (value.workbookSheets === undefined) return active;
   if (!Array.isArray(value.workbookSheets) || !value.workbookSheets.length ||
       !Number.isInteger(value.workbookSheetIndex) ||
@@ -1368,8 +1419,11 @@ function readWorkspace(value) {
       sheets[value.workbookSheetIndex].details.hidden) throw new Error("Invalid workbook worksheet names");
   return {
     ...sheets[value.workbookSheetIndex],
-    wordHtml: active.wordHtml, mode: active.mode, filename: active.filename,
+    wordHtml: active.wordHtml, mode: active.mode, filename: active.filename, viewZoom: active.viewZoom,
     workbookSheets: sheets, workbookSheetIndex: value.workbookSheetIndex,
+    workbookStructureLocked: value.workbookStructureLocked === true,
+    deletedWorksheetNames: Array.isArray(value.deletedWorksheetNames) ?
+      value.deletedWorksheetNames.filter(name => typeof name === "string" && cleanSheetName(name) === name) : [],
     workbookSource: typeof value.workbookSource === "string" &&
       value.workbookSource.length <= Math.ceil(MAX_XLSX_SIZE / 3) * 4 ? value.workbookSource : ""
   };
@@ -1473,6 +1527,8 @@ function activeSheetModel() {
 function resetImportedWorkbook() {
   workbookSheets = null;
   workbookSource = "";
+  workbookStructureLocked = false;
+  deletedWorksheetNames = [];
   workbookSheetIndex = 0;
   sheetDetails = {};
 }
@@ -1488,10 +1544,10 @@ function useSheet(sheet) {
 
 function renderWorkbookTabs() {
   const bar = byId("workbook-bar");
-  bar.hidden = !workbookSheets || currentMode !== "excel";
+  bar.hidden = currentMode !== "excel";
   if (bar.hidden) return;
   const tabs = byId("workbook-tabs");
-  const buttons = workbookSheets.flatMap((sheet, index) => {
+  const buttons = (workbookSheets || [activeSheetModel()]).flatMap((sheet, index) => {
     if (sheet.details?.hidden) return [];
     const button = document.createElement("button");
     button.type = "button";
@@ -1501,21 +1557,91 @@ function renderWorkbookTabs() {
     return [button];
   });
   tabs.replaceChildren(...buttons);
-  byId("workbook-protection").textContent = sheetDetails.protected ? "Protected sheet" : "";
+  byId("workbook-protection").textContent = workbookStructureLocked ? "Workbook structure protected" :
+    sheetDetails.protected ? "Protected sheet" : "";
+  updateWorksheetActions();
 }
+
+function updateWorksheetActions() {
+  const visibleSheets = workbookSheets?.filter(sheet => !sheet.details?.hidden).length ?? 1;
+  const add = byId("add-worksheet");
+  const remove = byId("delete-worksheet");
+  add.disabled = fileActionBusy || workbookStructureLocked;
+  remove.disabled = add.disabled || visibleSheets < 2;
+  add.title = workbookStructureLocked ? "This workbook’s structure is protected." : "Add a blank worksheet to this workbook";
+  remove.title = workbookStructureLocked ? add.title : visibleSheets < 2 ?
+    "Keep at least one visible worksheet." : "Delete " + sheetName + " from this workbook";
+}
+
+function addWorksheet() {
+  if (fileActionBusy || workbookStructureLocked || currentMode !== "excel") return;
+  commitOpenCell();
+  if (!workbookSheets) workbookSheets = [activeSheetModel()];
+  const used = new Set([...workbookSheets.map(sheet => sheet.sheetName), ...deletedWorksheetNames].map(name => name.toUpperCase()));
+  let number = 1;
+  while (used.has("SHEET" + number)) number++;
+  const name = "Sheet" + number;
+  workbookSheets.push(readSheetState({
+    version: 3, rows: DEFAULT_ROWS, cols: DEFAULT_COLS, sheetName: name,
+    sheetData: {}, sheetStyles: {}, mergedRanges: {}, wordHtml: "", details: { date1904: sheetDetails.date1904 }
+  }));
+  switchWorkbookSheet(workbookSheets.length - 1, "Added " + name + ".");
+}
+
+function withoutWorksheetReferences(raw, names) {
+  if (!raw?.startsWith("=") || !raw.includes("!") || !names.size) return raw;
+  const reference = /"(?:[^"]|"")*"|(?<![\w.\]])('(?:[^']|'')*'|[A-Z_][A-Z0-9_.]*)!\s*(\$?[A-Z]{1,3}\$?[1-9]\d{0,6}(?::\$?[A-Z]{1,3}\$?[1-9]\d{0,6})?|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?[1-9]\d{0,6}:\$?[1-9]\d{0,6})/gi;
+  return raw.replace(reference, (match, qualifier) => {
+    if (!qualifier) return match;
+    const name = qualifier.startsWith("'") ? qualifier.slice(1, -1).replace(/''/g, "'") : qualifier;
+    return names.has(name.toUpperCase()) ? "#REF!" : match;
+  });
+}
+
+const deleteWorksheetDialog = byId("delete-worksheet-dialog");
+byId("add-worksheet").onclick = addWorksheet;
+byId("delete-worksheet").onclick = () => {
+  if (byId("delete-worksheet").disabled || deleteWorksheetDialog.open) return;
+  commitOpenCell();
+  const name = sheetName;
+  byId("delete-worksheet-message").textContent =
+    "Delete “" + name + "” and its contents? Formulas that use this sheet may show #REF!.";
+  deleteWorksheetDialog.returnValue = "";
+  deleteWorksheetDialog.addEventListener("close", () => {
+    if (deleteWorksheetDialog.returnValue !== "delete" || fileActionBusy || sheetName !== name ||
+        byId("delete-worksheet").disabled || currentMode !== "excel") return;
+    captureActiveWorkbookSheet();
+    workbookSheets.splice(workbookSheetIndex, 1);
+    deletedWorksheetNames.push(name);
+    const deleted = new Set([name.toUpperCase()]);
+    for (const sheet of workbookSheets) {
+      for (const [address, raw] of Object.entries(sheet.sheetData)) {
+        sheet.sheetData[address] = withoutWorksheetReferences(raw, deleted);
+      }
+    }
+    const next = workbookSheets.findIndex((sheet, index) => index >= workbookSheetIndex && !sheet.details.hidden);
+    workbookSheetIndex = next >= 0 ? next : workbookSheets.findLastIndex(sheet => !sheet.details.hidden);
+    loadWorkbookSheet(workbookSheetIndex, "Deleted " + name + ".");
+  }, { once: true });
+  deleteWorksheetDialog.showModal();
+};
 
 function selectImportedCell() {
   const selection = parseId(sheetDetails.activeCell || "A1");
   selectCell(selection.r, selection.c, false);
 }
 
-function switchWorkbookSheet(index) {
+function switchWorkbookSheet(index, message = "") {
   if (fileActionBusy || currentMode !== "excel" || index === workbookSheetIndex ||
       !workbookSheets?.[index] || workbookSheets[index].details.hidden) return;
   commitOpenCell();
   stopSheetDrag();
   sheetDetails.activeCell = activeId;
   captureActiveWorkbookSheet();
+  loadWorkbookSheet(index, message);
+}
+
+function loadWorkbookSheet(index, message = "") {
   workbookSheetIndex = index;
   useSheet(workbookSheets[index]);
   clearSheetCopy();
@@ -1525,7 +1651,7 @@ function switchWorkbookSheet(index) {
   buildGrid();
   excelWrap.scrollTo(0, 0);
   renderWorkbookTabs();
-  setStatus(sheetName + (sheetDetails.protected ? " · Protected sheet. Unlocked cells can be edited." : ""));
+  setStatus(message || sheetName + (sheetDetails.protected ? " · Protected sheet. Unlocked cells can be edited." : ""));
   saveLocal();
   excelWrap.focus({ preventScroll: true });
 }
@@ -1534,6 +1660,9 @@ function applyWorkspace(workspace) {
   workbookSheets = workspace.workbookSheets ?? null;
   workbookSheetIndex = workspace.workbookSheetIndex ?? 0;
   workbookSource = workspace.workbookSource ?? "";
+  workbookStructureLocked = workspace.workbookStructureLocked ?? false;
+  deletedWorksheetNames = workspace.deletedWorksheetNames ?? [];
+  viewZoom = workspace.viewZoom ?? { excel: 100, word: 100 };
   useSheet(workspace);
   sheetClipboard = null;
   invalidateSheetCopy();
@@ -1547,7 +1676,7 @@ function applyWorkspace(workspace) {
 }
 
 function workspaceData(filename = workspaceFilename) {
-  const workspace = { ...activeSheetModel(), filename, wordHtml: docPage.innerHTML, mode: currentMode };
+  const workspace = { ...activeSheetModel(), filename, wordHtml: docPage.innerHTML, mode: currentMode, viewZoom };
   if (!workbookSheets) return workspace;
   captureActiveWorkbookSheet();
   const workbookStyles = [];
@@ -1564,7 +1693,7 @@ function workspaceData(filename = workspaceFilename) {
     }))
   }));
   return { ...workspace, sheetData: {}, sheetStyles: {}, mergedRanges: {}, details: {},
-    workbookSheets: sheets, workbookStyles, workbookSheetIndex, workbookSource };
+    workbookSheets: sheets, workbookStyles, workbookSheetIndex, workbookSource, workbookStructureLocked, deletedWorksheetNames };
 }
 
 function showSaveState(text, error = false) {
@@ -1659,7 +1788,7 @@ function switchMode(mode, persist = true) {
   if (document.body.hasAttribute("data-pdf-tab")) leavePdfTab();
   if (mode !== "excel" && sheetSizeDialog.open) closeSheetSize(false);
   currentMode = mode;
-  const newLabel = mode === "excel" ? "New Sheet" : "New Document";
+  const newLabel = mode === "excel" ? "New Workbook" : "New Document";
   byId("btn-new-editor").textContent = byId("quick-new").textContent = newLabel;
   const quickOpen = byId("quick-open");
   quickOpen.dataset.fileShortcut = mode === "excel" ? "btn-open-xlsx" : "btn-open-document";
@@ -1676,6 +1805,7 @@ function switchMode(mode, persist = true) {
   }
   byId("sheet-formula-tools").hidden = mode !== "excel";
   renderWorkbookTabs();
+  refreshOfficeZoom();
   byId("btn-xls").hidden = mode !== "excel";
   byId("btn-csv").hidden = mode !== "excel";
   byId("btn-word").hidden = mode !== "word";
@@ -6679,7 +6809,7 @@ grid.addEventListener("dblclick", event => {
 grid.addEventListener("pointermove", event => {
   if (!sizeDrag || event.pointerId !== sizeDrag.pointer) return;
   const position = sizeDrag.axis === "column" ? event.clientX : event.clientY;
-  const size = clampDimension(sizeDrag.axis, sizeDrag.initial + position - sizeDrag.start);
+  const size = clampDimension(sizeDrag.axis, sizeDrag.initial + (position - sizeDrag.start) / (viewZoom.excel / 100));
   if (size === sizeDrag.size) return;
   sizeDrag.size = size;
   applyGridDimensions(sizeDrag);
@@ -6758,6 +6888,7 @@ function setWorkspaceFilename(name) {
 function setFileActionBusy(busy) {
   fileActionBusy = busy;
   updatePrintControl();
+  updateWorksheetActions();
   for (const shortcut of fileShortcuts) shortcut.disabled = busy;
   for (const id of ["quick-pdf", "btn-new-pdf", "btn-open-pdf", "btn-view-pdf", "btn-edit-pdf", "btn-export-pdf"]) byId(id).disabled = busy;
   for (const id of ["btn-new-editor", "btn-save", "btn-save-as", "btn-load", "btn-open-xlsx", "btn-open-document", "btn-insert-image", "btn-download-zip",
@@ -7162,13 +7293,13 @@ function sheetStyleWriter() {
     return list.length - 1;
   };
 
-  function styleId(id) {
-    const s = sheetStyles[id] || {};
-    const align = s.align || mergedRanges[id]?.align;
+  function styleId(id, model) {
+    const s = model.sheetStyles[id] || {};
+    const align = s.align || model.mergedRanges[id]?.align;
     const alignment = (align ? ' horizontal="' + align + '"' : '')
       + (s.wrap ? ' wrapText="1"' : s.fit ? ' shrinkToFit="1"' : '')
       + (s.rotation ? ' textRotation="' + s.rotation + '"' : '');
-    const raw = sheetData[id]?.trim() ?? "";
+    const raw = model.sheetData[id]?.trim() ?? "";
     const percent = raw.endsWith("%") && numberPattern.test(raw.slice(0, -1));
     const format = percent ? (raw.includes(".") ? 10 : 9) : 0;
     const fontColor = cellFontColor(s) || (s.link ? "#1657b8" : "");
@@ -7532,34 +7663,42 @@ byId("btn-copy-markdown").onclick = copyMarkdown;
 byId("btn-save-as-markdown").onclick = () => showSaveAsDialog("markdown");
 
 async function makeWorkbook() {
-  if (!workbookSheets) return makeStandaloneWorkbook();
   captureActiveWorkbookSheet();
-  if (!workbookSource) throw new Error("Reopen the original Excel file to export this workbook.");
+  if (!workbookSource) return makeStandaloneWorkbook(workbookSheets || [activeSheetModel()]);
   const bytes = Uint8Array.from(atob(workbookSource), char => char.charCodeAt(0));
   const original = await readXlsxWorkbook(new Blob([bytes]));
-  if (workbookSheets.length !== original.sheets.length) throw new Error("Worksheet structure has changed.");
+  const originalIndex = new Map(original.sheets.map((sheet, index) => [sheet.sheetName, index]));
+  const currentNames = new Set(workbookSheets.map(sheet => sheet.sheetName));
+  const removed = original.sheets.filter(sheet => !currentNames.has(sheet.sheetName));
+  const added = workbookSheets.filter(sheet => !originalIndex.has(sheet.sheetName));
+  const structureChanged = Boolean(removed.length || added.length);
+  if (structureChanged && original.structureLocked) throw new Error("This workbook’s structure is protected.");
+  const removedNames = new Set(removed.map(sheet => sheet.sheetName.toUpperCase()));
   const cache = new Map();
   const edited = new Map();
   for (const [index, sheet] of workbookSheets.entries()) {
-    const originalSheet = original.sheets[index];
+    const sourceIndex = originalIndex.get(sheet.sheetName);
+    if (sourceIndex === undefined) continue;
+    const originalSheet = original.sheets[sourceIndex];
     const sameLayout = ["sheetName", "rows", "cols", "sheetStyles", "mergedRanges", "rowHeights", "columnWidths"]
       .every(key => JSON.stringify(sheet[key]) === JSON.stringify(originalSheet[key]));
     if (!sameLayout) {
-      if (workbookSheets.length === 1 && !originalSheet.details.protected) return makeStandaloneWorkbook();
+      if (!structureChanged && workbookSheets.length === 1 && !originalSheet.details.protected) return makeStandaloneWorkbook(workbookSheets);
       throw new Error("Export supports cell edits in this workbook. Undo layout changes or save a Workspace copy.");
     }
     const addresses = new Set([...Object.keys(originalSheet.sheetData), ...Object.keys(sheet.sheetData)]);
     const ids = [...addresses].filter(id => (originalSheet.sheetData[id] ?? "") !== (sheet.sheetData[id] ?? ""));
     if (!ids.length) continue;
-    if (originalSheet.details.protected && ids.some(id => !originalSheet.details.unlocked[id])) {
+    if (originalSheet.details.protected && ids.some(id => !originalSheet.details.unlocked[id] &&
+        withoutWorksheetReferences(originalSheet.sheetData[id], removedNames) !== sheet.sheetData[id])) {
       throw new Error("The workbook has changes in locked cells. Reopen the original Excel file.");
     }
-    const path = original.sheetPaths[index];
+    const path = original.sheetPaths[sourceIndex];
     const worksheet = await original.part(path);
     updateWorkbookCells(worksheet, ids, sheet, originalSheet, index === workbookSheetIndex ? null : sheet, cache);
     edited.set(path, worksheet);
   }
-  if (!edited.size) return new Blob([bytes], { type: XLSX_TYPE });
+  if (!edited.size && !structureChanged) return new Blob([bytes], { type: XLSX_TYPE });
 
   const workbook = await original.part(original.workbookPath);
   const calc = xlsxChild(workbook, "calcPr");
@@ -7569,18 +7708,25 @@ async function makeWorkbook() {
   const relations = await original.part(relationsPath);
   const chain = xlsxRelationships(relations).find(rel => rel.type === "calcChain");
   const skip = new Set();
+  const types = await original.part("[Content_Types].xml");
+  const newParts = Object.create(null);
+  if (structureChanged) {
+    await applyWorksheetStructure({ original, workbook, relations, types, added, removed, edited, newParts, skip, cache });
+  }
   if (chain) {
     const path = xlsxPartPath(original.workbookPath, chain.target);
     skip.add(path);
     const element = [...relations.children].find(node => node.getAttribute("Id") === chain.id);
     element?.remove();
     edited.set(relationsPath, relations);
-    const types = await original.part("[Content_Types].xml");
-    [...types.children].find(node => node.getAttribute("PartName") === "/" + path)?.remove();
+    removeWorkbookContentType(types, path);
+  }
+  if (structureChanged || chain) {
+    edited.set(relationsPath, relations);
     edited.set("[Content_Types].xml", types);
   }
 
-  const parts = Object.create(null);
+  const parts = Object.assign(Object.create(null), newParts);
   const serializer = new XMLSerializer();
   let total = 0;
   for (const [name, entry] of original.part.entries) {
@@ -7590,6 +7736,125 @@ async function makeWorkbook() {
     parts[name] = edited.has(name) ? XML_START + serializer.serializeToString(edited.get(name)) : await original.part(name, true);
   }
   return zipParts(parts, XLSX_TYPE);
+}
+
+function addWorkbookXmlElement(parent, name, attributes) {
+  const element = parent.ownerDocument.createElementNS(parent.namespaceURI, name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+  parent.append(element);
+  return element;
+}
+
+function removeWorkbookContentType(types, path) {
+  [...types.children].find(node => node.getAttribute("PartName") === "/" + path)?.remove();
+}
+
+const xlsxWorksheetType = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+const xlsxStyleType = "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml";
+
+async function applyWorksheetStructure({ original, workbook, relations, types, added, removed, edited, newParts, skip, cache }) {
+  const sheets = xlsxChild(workbook, "sheets");
+  const initialNodes = [...sheets.children];
+  const removedSet = new Set(removed.map(sheet => sheet.sheetName));
+  let serial = Math.max(0, ...initialNodes.map(node => Number(node.getAttribute("sheetId")) || 0));
+  for (const sheet of removed) {
+    const index = original.sheets.indexOf(sheet);
+    const path = original.sheetPaths[index];
+    const definition = original.worksheets[index];
+    initialNodes[definition.workbookIndex].remove();
+    [...relations.children].find(node => node.getAttribute("Id") === definition.rel.id)?.remove();
+    removeWorkbookContentType(types, path);
+    skip.add(path);
+    skip.add(xlsxRelationshipPath(path));
+  }
+
+  const reserved = new Set([...relations.children].map(node => node.getAttribute("Id")));
+  function addRelationship(type, path) {
+    let number = 1;
+    while (reserved.has("rIdOfficeLite" + number)) number++;
+    const id = "rIdOfficeLite" + number;
+    reserved.add(id);
+    addWorkbookXmlElement(relations, "Relationship", { Id: id, Type: REL_NS + "/" + type, Target: "/" + path });
+    return id;
+  }
+  const addType = (path, type) => addWorkbookXmlElement(types, "Override", { PartName: "/" + path, ContentType: type });
+
+  if (added.length) {
+    const generatedStyle = sheetStyleWriter();
+    const generated = [];
+    for (const sheet of added) {
+      while (original.part.entries.has("xl/worksheets/officeLiteSheet" + (++serial) + ".xml")) { /* Choose a free part name. */ }
+      const path = "xl/worksheets/officeLiteSheet" + serial + ".xml";
+      const relId = addRelationship("worksheet", path);
+      const element = addWorkbookXmlElement(sheets, "sheet", { name: sheet.sheetName, sheetId: serial });
+      element.setAttributeNS(REL_NS, "r:id", relId);
+      const output = writeWorksheet(sheet, generatedStyle, serial, path, cache);
+      generated.push([path, output.xml]);
+      Object.assign(newParts, output.parts);
+      for (const [name, type] of output.types) addType(name, type);
+      addType(path, xlsxWorksheetType);
+    }
+    const stylesRel = xlsxRelationships(relations).find(rel => rel.type === "styles");
+    if (!stylesRel) {
+      const path = "xl/officeLiteStyles.xml";
+      addRelationship("styles", path);
+      addType(path, xlsxStyleType);
+      newParts[path] = generatedStyle.toXml();
+      for (const [sheetPath, xml] of generated) newParts[sheetPath] = xml;
+    } else {
+      const path = xlsxPartPath(original.workbookPath, stylesRel.target);
+      const stylesheet = await original.part(path);
+      const generatedXml = new DOMParser().parseFromString(generatedStyle.toXml(), "application/xml").documentElement;
+      const offset = appendGeneratedStyles(stylesheet, generatedXml);
+      edited.set(path, stylesheet);
+      for (const [sheetPath, text] of generated) {
+        const worksheet = new DOMParser().parseFromString(text, "application/xml").documentElement;
+        for (const cell of xlsxChild(worksheet, "sheetData").querySelectorAll("c[s]")) {
+          cell.setAttribute("s", String(Number(cell.getAttribute("s")) + offset));
+        }
+        edited.set(sheetPath, worksheet);
+        newParts[sheetPath] = XML_START + new XMLSerializer().serializeToString(worksheet);
+      }
+    }
+  }
+
+  const currentNodes = [...sheets.children];
+  const active = currentNodes.findIndex(node => node.getAttribute("name") === sheetName);
+  for (const view of xlsxChild(workbook, "bookViews")?.children ?? []) {
+    if (view.localName === "workbookView") {
+      view.setAttribute("activeTab", Math.max(0, active));
+      view.setAttribute("firstSheet", "0");
+    }
+  }
+  for (const entry of [...(xlsxChild(workbook, "definedNames")?.children ?? [])]) {
+    if (!entry.hasAttribute("localSheetId")) continue;
+    const sheet = initialNodes[Number(entry.getAttribute("localSheetId"))];
+    const index = currentNodes.indexOf(sheet);
+    if (index < 0 || removedSet.has(sheet?.getAttribute("name"))) entry.remove();
+    else entry.setAttribute("localSheetId", index);
+  }
+}
+
+function appendGeneratedStyles(target, source) {
+  const offsets = {};
+  const groups = [["fonts", "fontId"], ["fills", "fillId"], ["borders", "borderId"], ["cellXfs", "style"]];
+  for (const [name, key] of groups) {
+    const collection = xlsxChild(target, name);
+    const input = xlsxChild(source, name);
+    if (!collection || !input) throw new Error("Could not extend the Excel workbook’s styles.");
+    offsets[key] = collection.childElementCount;
+    for (const record of input.children) {
+      const copy = target.ownerDocument.importNode(record, true);
+      if (name === "cellXfs") {
+        for (const attribute of ["fontId", "fillId", "borderId"]) {
+          copy.setAttribute(attribute, String(Number(copy.getAttribute(attribute)) + offsets[attribute]));
+        }
+      }
+      collection.append(copy);
+    }
+    collection.setAttribute("count", collection.childElementCount);
+  }
+  return offsets.style;
 }
 
 function updateWorkbookCells(worksheet, ids, sheet, originalSheet, formulaSheet, cache) {
@@ -7651,9 +7916,17 @@ function updateWorkbookCells(worksheet, ids, sheet, originalSheet, formulaSheet,
   }
 }
 
-function makeStandaloneWorkbook() {
-  const style = sheetStyleWriter();
-  const cache = new Map();
+function writeWorksheet(model, style, number, worksheetPath, cache) {
+  const { rows, cols, sheetData, sheetStyles, mergedRanges, rowHeights, columnWidths } = model;
+  const coveredCells = new Set();
+  for (const [owner, merge] of Object.entries(mergedRanges)) {
+    for (let r = merge.r1; r <= merge.r2; r++) {
+      for (let c = merge.c1; c <= merge.c2; c++) {
+        const id = colToName(c) + r;
+        if (id !== owner) coveredCells.add(id);
+      }
+    }
+  }
   const sheetRows = [];
   const hyperlinks = [], worksheetRels = [];
   const errorMap = { "#CYCLE!": "#REF!", "#ERR": "#VALUE!" };
@@ -7661,9 +7934,9 @@ function makeStandaloneWorkbook() {
     const cells = [];
     for (let c = 0; c < cols; c++) {
       const id = colToName(c) + r;
-      const covered = mergeOwners.has(id) && mergeOwners.get(id) !== id;
+      const covered = coveredCells.has(id);
       const raw = covered ? "" : sheetData[id] ?? "";
-      const styled = raw || sheetStyles[id] || mergedRanges[id] ? style.styleId(id) : 0;
+      const styled = raw || sheetStyles[id] || mergedRanges[id] ? style.styleId(id, model) : 0;
       if (!raw && !styled) continue;
       const link = covered ? "" : sheetStyles[id]?.link;
       if (link && (raw || sheetStyles[id]?.image)) {
@@ -7674,7 +7947,7 @@ function makeStandaloneWorkbook() {
       const cell = '<c r="' + id + '"' + (styled ? ' s="' + styled + '"' : '');
       if (!raw) cells.push(cell + '/>');
       else {
-        const value = getCellResult(id, cache, new Set());
+        const value = getCellResult(id, cache, new Set(), model.sheetName === sheetName ? null : model);
         const formula = raw.startsWith("=") && raw.slice(1).trim() ? excelFormulaSource(raw.slice(1)) : "";
         cells.push(formulaCellXml(cell, !formula && raw === "=" ? raw : value, formula, errorMap));
       }
@@ -7692,26 +7965,47 @@ function makeStandaloneWorkbook() {
   const ranges = Object.entries(mergedRanges);
   const mergeXml = ranges.length ? '<mergeCells count="' + ranges.length + '">' + ranges.map(([id, m]) =>
     '<mergeCell ref="' + id + ':' + colToName(m.c2) + m.r2 + '"/>').join("") + '</mergeCells>' : '';
-  const pictures = spreadsheetPictureParts();
-  if (pictures.drawing) worksheetRels.push(["rIdPictures", "drawing", "../drawings/drawing1.xml"]);
+  const pictures = spreadsheetPictureParts(model, number, coveredCells);
+  if (pictures.drawing) worksheetRels.push(["rIdPictures", "drawing", "../drawings/" + pictures.filename]);
   const hyperlinkXml = hyperlinks.length ? '<hyperlinks>' + hyperlinks.join("") + '</hyperlinks>' : "";
-  const sheetRels = worksheetRels.length
-    ? { "xl/worksheets/_rels/sheet1.xml.rels": relationships(worksheetRels) } : {};
+  const sheetRels = worksheetRels.length ? { [xlsxRelationshipPath(worksheetPath)]: relationships(worksheetRels) } : {};
+  const height = model.details?.defaultRowHeight ?? dimensionLimits.row.initial;
+  const width = model.details?.defaultColumnWidth ?? dimensionLimits.column.initial;
+  return {
+    xml: XML_START + '<worksheet xmlns="' + SHEET_NS + '" xmlns:r="' + REL_NS +
+      '"><sheetFormatPr defaultRowHeight="' + (height * 72 / 96) + '" defaultColWidth="' +
+      (width / excelDigitWidth) + '"/>' + columnsXml + '<sheetData>'
+      + sheetRows.join("") + '</sheetData>' + mergeXml + hyperlinkXml + pictures.drawing + '</worksheet>',
+    parts: { ...pictures.parts, ...sheetRels },
+    types: pictures.types
+  };
+}
+
+function makeStandaloneWorkbook(models) {
+  const style = sheetStyleWriter();
+  const cache = new Map();
+  const paths = {};
+  const types = [["xl/workbook.xml", XLSX_TYPE + ".main+xml"], ["xl/styles.xml", xlsxStyleType]];
+  const rels = [["rIdStyles", "styles", "styles.xml"]];
+  const names = [];
+  for (const [index, model] of models.entries()) {
+    const number = index + 1;
+    const filename = "worksheets/sheet" + number + ".xml";
+    const path = "xl/" + filename;
+    const output = writeWorksheet(model, style, number, path, cache);
+    Object.assign(paths, output.parts, { [path]: output.xml });
+    types.push([path, xlsxWorksheetType], ...output.types);
+    rels.push(["rIdSheet" + number, "worksheet", filename]);
+    names.push('<sheet name="' + xml(model.sheetName) + '" sheetId="' + number + '" r:id="rIdSheet' + number + '"/>');
+  }
   return zipParts({
-    ...pictures.parts, ...sheetRels,
-    "[Content_Types].xml": contentTypes([
-      ["xl/workbook.xml", XLSX_TYPE + ".main+xml"],
-      ["xl/worksheets/sheet1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"],
-      ["xl/styles.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"], ...pictures.types
-    ]),
+    ...paths,
+    "[Content_Types].xml": contentTypes(types),
     "_rels/.rels": relationships([["rId1", "officeDocument", "xl/workbook.xml"]]),
     "xl/workbook.xml": XML_START + '<workbook xmlns="' + SHEET_NS + '" xmlns:r="' + REL_NS
-      + '"><sheets><sheet name="' + xml(sheetName) + '" sheetId="1" r:id="rId1"/></sheets><calcPr fullCalcOnLoad="1"/></workbook>',
-    "xl/_rels/workbook.xml.rels": relationships([["rId1", "worksheet", "worksheets/sheet1.xml"], ["rId2", "styles", "styles.xml"]]),
-    "xl/worksheets/sheet1.xml": XML_START + '<worksheet xmlns="' + SHEET_NS + '" xmlns:r="' + REL_NS +
-      '"><sheetFormatPr defaultRowHeight="' + (dimensionLimits.row.initial * 72 / 96) + '" defaultColWidth="' +
-      (dimensionLimits.column.initial / excelDigitWidth) + '"/>' + columnsXml + '<sheetData>'
-      + sheetRows.join("") + '</sheetData>' + mergeXml + hyperlinkXml + pictures.drawing + '</worksheet>',
+      + '"><bookViews><workbookView activeTab="' + workbookSheetIndex + '"/></bookViews><sheets>' +
+      names.join("") + '</sheets><calcPr fullCalcOnLoad="1"/></workbook>',
+    "xl/_rels/workbook.xml.rels": relationships(rels),
     "xl/styles.xml": style.toXml()
   }, XLSX_TYPE);
 }
@@ -7993,7 +8287,8 @@ async function readXlsxWorkbook(file) {
     active = sheetsInOrder.findIndex(sheet => !sheet.details.hidden);
   }
   if (active < 0) throw new Error("No visible worksheet found");
-  return { sheets: sheetsInOrder, active, buffer, part, workbookPath, sheetPaths };
+  return { sheets: sheetsInOrder, active, buffer, part, workbookPath, sheetPaths, worksheets,
+    structureLocked: xlsxTrue(xlsxChild(workbook, "workbookProtection")?.getAttribute("lockStructure")) };
 }
 
 async function readXlsxSheet(part, worksheetPath, definition, strings, formats, date1904) {
@@ -8161,6 +8456,8 @@ excelFileInput.onchange = async () => {
     workbookSheets = sheets;
     workbookSheetIndex = active;
     workbookSource = xlsxBytesToBase64(new Uint8Array(buffer));
+    workbookStructureLocked = source.structureLocked;
+    deletedWorksheetNames = [];
     useSheet(sheets[active]);
     mergeOwners.clear();
     clearSheetCopy();
@@ -8850,10 +9147,10 @@ byId("btn-new-editor").onclick = () => {
     startBlankEditor(mode);
     return;
   }
-  const label = spreadsheet ? workbookSheets ? "workbook" : "sheet" : "document";
+  const label = spreadsheet ? "workbook" : "document";
   byId("new-editor-title").textContent = "Start a new " + label + "?";
   byId("new-editor-message").textContent = "This replaces the current " + label + " with a blank one.";
-  byId("new-editor-confirm").textContent = spreadsheet ? "New Sheet" : "New Document";
+  byId("new-editor-confirm").textContent = spreadsheet ? "New Workbook" : "New Document";
   newEditorDialog.returnValue = "";
   newEditorDialog.addEventListener("close", () => {
     if (newEditorDialog.returnValue === "new") startBlankEditor(mode);
@@ -8932,7 +9229,7 @@ const PICTURE_NS = "http://schemas.openxmlformats.org/drawingml/2006/picture";
 const drawingType = "application/vnd.openxmlformats-officedocument.drawing+xml";
 const pixelsToEmu = 9525;
 
-function officePictureParts(folder) {
+function officePictureParts(folder, prefix = "") {
   const media = {};
   const types = [];
   const links = [];
@@ -8942,7 +9239,7 @@ function officePictureParts(folder) {
     const mime = image.src.startsWith("data:image/png;") ? "image/png" : "image/jpeg";
     const extension = mime === "image/png" ? "png" : "jpeg";
     const blob = atob(image.src.split(",", 2)[1]);
-    const name = "image" + (stored.size + 1) + "." + extension;
+    const name = prefix + "image" + (stored.size + 1) + "." + extension;
     const path = folder + "/media/" + name;
     const id = "rIdPicture" + (stored.size + 1);
     media[path] = Uint8Array.from(blob, char => char.charCodeAt(0));
@@ -8965,19 +9262,22 @@ function drawingPicture(image, number, link, prefix) {
     + '</' + prefix + ':spPr></' + prefix + ':pic>';
 }
 
-function spreadsheetPictureParts() {
-  const pictures = officePictureParts("xl");
+function spreadsheetPictureParts(model, number, coveredCells) {
+  const pictures = officePictureParts("xl", "officeLite" + number + "-");
   const anchors = [];
-  for (const [id, style] of Object.entries(sheetStyles)) {
-    const mergeOwner = mergeOwners.get(id);
-    if (!style.image || mergeOwner && mergeOwner !== id) continue;
+  for (const [id, style] of Object.entries(model.sheetStyles)) {
+    if (!style.image || coveredCells.has(id)) continue;
     const { r, c } = parseId(id);
     const link = pictures.add(style.image);
     const image = style.image;
-    const merge = mergedRanges[id];
+    const merge = model.mergedRanges[id];
     let spanWidth = 0, spanHeight = 0;
-    for (let index = c; index <= (merge?.c2 ?? c); index++) spanWidth += sheetDimension("column", index);
-    for (let index = r; index <= (merge?.r2 ?? r); index++) spanHeight += sheetDimension("row", index);
+    for (let index = c; index <= (merge?.c2 ?? c); index++) {
+      spanWidth += model.columnWidths[index] ?? model.details?.defaultColumnWidth ?? dimensionLimits.column.initial;
+    }
+    for (let index = r; index <= (merge?.r2 ?? r); index++) {
+      spanHeight += model.rowHeights[index] ?? model.details?.defaultRowHeight ?? dimensionLimits.row.initial;
+    }
     const shown = fittedOfficeImage(image, Math.max(1, spanWidth - 6), Math.max(1, spanHeight - 6));
     const offsetX = Math.round((spanWidth - shown.width) * pixelsToEmu / 2);
     const offsetY = Math.round((spanHeight - shown.height) * pixelsToEmu / 2);
@@ -8987,13 +9287,14 @@ function spreadsheetPictureParts() {
       + drawingPicture(shown, anchors.length + 1, link, "xdr") + '<xdr:clientData/></xdr:oneCellAnchor>');
   }
   if (!anchors.length) return { parts: {}, types: [], drawing: "" };
-  const drawingPath = "xl/drawings/drawing1.xml";
+  const filename = "officeLiteDrawing" + number + ".xml";
+  const drawingPath = "xl/drawings/" + filename;
   return {
-    drawing: '<drawing r:id="rIdPictures"/>',
+    filename, drawing: '<drawing r:id="rIdPictures"/>',
     types: [[drawingPath, drawingType], ...pictures.types],
     parts: {
       ...pictures.media,
-      "xl/drawings/_rels/drawing1.xml.rels": relationships(pictures.links),
+      [xlsxRelationshipPath(drawingPath)]: relationships(pictures.links),
       [drawingPath]: XML_START + '<xdr:wsDr xmlns:xdr="' + SHEET_DRAWING_NS + '" xmlns:a="' + DRAWING_NS
         + '" xmlns:r="' + REL_NS + '">' + anchors.join("") + '</xdr:wsDr>'
     }
@@ -9141,6 +9442,7 @@ function printableSheet() {
     lastColumn = Math.max(lastColumn, merge?.c2 ?? c);
   }
   const table = grid.cloneNode(false);
+  table.style.zoom = "";
   const columns = grid.querySelector("colgroup").cloneNode(false);
   const body = document.createElement("tbody");
   let width = 0;
@@ -9167,6 +9469,7 @@ function printableSheet() {
 
 function printableDocument() {
   const content = docPage.cloneNode(false);
+  content.style.zoom = "";
   content.innerHTML = sanitizeDocument(docPage.innerHTML);
   content.removeAttribute("contenteditable");
   return { content, width: 0 };
@@ -9181,6 +9484,8 @@ function updatePrintControl() {
     pdf && (pdfBusy || pdfLoadInProgress || !pdfSession?.canPrint));
   printFileButton.title = pdf && pdfSession && !pdfSession.canPrint
     ? "This PDF’s permissions restrict printing." : "Open the browser print dialog to select a printer.";
+  byId("quick-print").disabled = printFileButton.disabled;
+  byId("quick-print").title = printFileButton.title;
 }
 
 async function openOfficePrintFrame(title, pageWidth, prepare, readyToPrint) {
@@ -9263,13 +9568,62 @@ async function printOfficeEditor(exportPdf = false) {
   }
 }
 
+function validViewZoom(percent) {
+  return Number.isFinite(percent) ? Math.max(25, Math.min(300, Math.round(percent))) : 100;
+}
+
+function sliderPosition(percent) {
+  return percent <= 100 ? Math.round((percent - 25) * 2 / 3) : 50 + Math.round((percent - 100) / 4);
+}
+
+function refreshOfficeZoom() {
+  const slider = byId("office-zoom");
+  const reset = byId("office-zoom-reset");
+  const pdf = document.body.hasAttribute("data-pdf-tab");
+  const modeZoom = pdf ? pdfSession?.zoom : viewZoom[currentMode] / 100;
+  const fit = modeZoom === "fit";
+  const percent = fit || modeZoom == null ? 100 : validViewZoom(Number(modeZoom) * 100);
+  const label = fit ? "Fit width" : percent + "%";
+  slider.value = sliderPosition(percent);
+  slider.setAttribute("aria-valuetext", label);
+  slider.disabled = reset.disabled = pdf && (fileActionBusy || pdfBusy || pdfLoadInProgress || !pdfViews.length);
+  reset.textContent = label;
+  if (!pdf) (currentMode === "excel" ? grid : docPage).style.zoom = String(percent / 100);
+}
+
+function setOfficeZoom(percent) {
+  if (document.body.hasAttribute("data-pdf-tab")) {
+    changePdfZoom(String(percent / 100));
+    return;
+  }
+  const wrap = currentMode === "excel" ? excelWrap : byId("word-wrap");
+  const ratio = percent / viewZoom[currentMode];
+  const { scrollLeft, scrollTop } = wrap;
+  viewZoom[currentMode] = percent;
+  refreshOfficeZoom();
+  wrap.scrollTo(scrollLeft * ratio, scrollTop * ratio);
+  if (currentMode === "excel") fitVisibleCellText();
+}
+
+byId("office-zoom").oninput = event => {
+  const position = Number(event.currentTarget.value);
+  setOfficeZoom(position <= 50 ? 25 + Math.round(position * 1.5) : 100 + (position - 50) * 4);
+};
+byId("office-zoom").onchange = () => {
+  if (!document.body.hasAttribute("data-pdf-tab")) saveLocal();
+};
+byId("office-zoom-reset").onclick = () => {
+  setOfficeZoom(100);
+  if (!document.body.hasAttribute("data-pdf-tab")) saveLocal();
+};
+
 function printActiveFile() {
   if (printFileButton.disabled || document.querySelector("dialog[open]")) return;
   if (document.body.hasAttribute("data-pdf-tab")) void printActivePdf();
   else void printOfficeEditor();
 }
 
-printFileButton.onclick = printActiveFile;
+byId("quick-print").onclick = printFileButton.onclick = printActiveFile;
 byId("quick-pdf").onclick = byId("btn-export-pdf").onclick = () => void printOfficeEditor(true);
 document.addEventListener("keydown", event => {
   if (event.isComposing || event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey) ||
@@ -9430,6 +9784,7 @@ function refreshPdfControls() {
   modeToggle.setAttribute("aria-expanded", String(Boolean(editing)));
   modeToggle.disabled = busy || !pdfSession?.canAnnotate;
   pdfZoom.disabled = busy || !hasPdf;
+  if (document.body.hasAttribute("data-pdf-tab")) refreshOfficeZoom();
   byId("pdf-empty").hidden = hasPdf || loading;
   const clear = byId("pdf-clear-scope");
   clear.hidden = !editing;
@@ -9787,16 +10142,29 @@ pdfScroll.addEventListener("scroll", event => {
   });
 });
 
-pdfZoom.onchange = () => {
+function changePdfZoom(zoom) {
   if (!pdfViews.length) return;
   const view = pdfViews[pdfSession.page - 1];
   const fraction = (pdfScroll.scrollTop - view.element.offsetTop + 14) / view.element.offsetHeight;
   const centerX = (pdfScroll.scrollLeft + pdfScroll.clientWidth / 2) / pdfScroll.scrollWidth;
-  pdfSession.zoom = pdfZoom.value;
+  pdfSession.zoom = zoom;
+  syncPdfZoomPreset();
   resizePdfStack();
   pdfScroll.scrollTop = view.element.offsetTop - 14 + fraction * view.element.offsetHeight;
   pdfScroll.scrollLeft = centerX * pdfScroll.scrollWidth - pdfScroll.clientWidth / 2;
-};
+  refreshOfficeZoom();
+}
+pdfZoom.onchange = () => changePdfZoom(pdfZoom.value);
+
+function syncPdfZoomPreset() {
+  const zoom = pdfSession?.zoom ?? "fit";
+  const preset = [...pdfZoom.options].find(option => option.value === zoom ||
+    zoom !== "fit" && Number(option.value) === Number(zoom));
+  const custom = pdfZoom.querySelector('[value="custom"]');
+  custom.hidden = Boolean(preset);
+  if (!preset) custom.textContent = Math.round(Number(zoom) * 100) + "%";
+  pdfZoom.value = preset?.value ?? "custom";
+}
 
 function schedulePdfRenders() {
   if (pdfDialog.hidden || !pdfViews.length) return;
@@ -9873,7 +10241,7 @@ async function preparePdfViews() {
   const session = pdfSession;
   const generation = pdfViewGeneration;
   byId("pdf-page-number").textContent = "Page " + session.page + " of " + session.doc.numPages;
-  pdfZoom.value = session.zoom;
+  syncPdfZoomPreset();
   pdfMessage.textContent = "Loading PDF pages…";
   refreshPdfControls();
   try {
@@ -10159,7 +10527,8 @@ async function loadPdfSession(bytes, name, edit, saved = null) {
     clearPdfViews();
     if (pdfSession) void pdfSession.task.destroy().catch(() => {});
     const page = Math.min(doc.numPages, Math.max(1, saved?.page || 1));
-    const zoom = Array.from(pdfZoom.options).some(option => option.value === saved?.zoom) ? saved.zoom : "fit";
+    const savedZoom = Number(saved?.zoom);
+    const zoom = savedZoom >= .25 && savedZoom <= 3 ? String(savedZoom) : "fit";
     pdfSession = {
       task, doc, bytes, name, page, zoom, scrollTop: saved?.scrollTop || 0, scrollLeft: saved?.scrollLeft || 0,
       notes, savedNotes: notes, downloadName: saved?.downloadName, undo: [], redo: [],
@@ -12710,6 +13079,7 @@ byId("pdf-save-as-form").onsubmit = event => {
 };
 
 buildGrid();
+renderWorkbookTabs();
 restoreLocal();
 updatePrintControl();
 restorePdfTabPreference();
