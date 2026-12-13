@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v100-1">
+<meta name="office-lite-build" content="v101-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -36,8 +36,15 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; min-width: 0; height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; background: var(--canvas); color: var(--ink); }
-  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  :where(input:not([readonly]), textarea:not([readonly]), [contenteditable="true"], #welcome-share-link, #version-share-link) {
+  /* Modal dialogs and popovers need the same selection policy as the editor toolbar. */
+  body,
+  :where(body *):not(:where([contenteditable="true"] *)),
+  :where([contenteditable="false"], button, select, summary, output) {
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  :where(input, textarea):not(:where([readonly], :disabled, [type="file"], [type="range"],
+    [type="checkbox"], [type="color"], [type="radio"], [type="button"], [type="submit"], [type="reset"])),
+  :where([contenteditable="true"], #welcome-share-link, #version-share-link) {
     -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
   }
   #fx-input[readonly] { cursor: default; caret-color: transparent; }
@@ -123,7 +130,6 @@
   }
   .pdf-page-entry:focus { outline: 0; }
   .pdf-page-entry[data-replacing] { overflow: auto; outline: 1px dotted #146b51; outline-offset: 1px; }
-  #pdf-dialog:not([data-editing]) .pdf-ink text { pointer-events: auto; user-select: text; }
   .pdf-web-link { display: block; position: absolute; pointer-events: auto; cursor: pointer; }
   .pdf-web-link:hover, .pdf-web-link:focus-visible { outline: 1px dashed #1657b8; }
   #pdf-dialog[data-editing] .pdf-source-links a { pointer-events: none; }
@@ -445,7 +451,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.100</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.101</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -3659,6 +3665,7 @@ function updateFormattingControls(bounds, multiple) {
     else if (control.id === "btn-add-row" || control.id === "btn-add-col") control.disabled = false;
   }
   fxInput.readOnly = !hasSheetSelection || isProtectedCell(activeId);
+  fxInput.tabIndex = fxInput.readOnly ? -1 : 0;
   for (const button of formulaKeys.querySelectorAll("button")) button.disabled = fxInput.readOnly;
   byId("sheet-link-tool").textContent = sheetStyles[activeId]?.link && hasSheetSelection ? "Edit Link…" : "Add Link…";
   byId("sheet-clear-scope").querySelector('[value="contents"]').disabled = !hasSheetSelection;
