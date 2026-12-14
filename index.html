@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v107-1">
+<meta name="office-lite-build" content="v108-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -115,8 +115,8 @@
   @media (max-width: 520px) {
     #image-editor[data-sheet-layout] #image-preview-scroll { min-height: clamp(214px, 65vw, 285px); }
   }
-  #image-sheet-slots { position: absolute; display: grid; touch-action: none; }
-  #image-sheet-slots button { width: 100%; height: 100%; min-width: 0; min-height: 0;
+  #image-sheet-slots { position: absolute; inset: 0; touch-action: none; }
+  #image-sheet-slots button { position: absolute; min-width: 0; min-height: 0;
     padding: 0; background: transparent; border: 1px solid transparent; border-radius: 0; cursor: grab; }
   #image-sheet-slots[data-placing] button { cursor: crosshair; }
   #image-sheet-slots button[data-empty] { border: 1px dashed #587569; }
@@ -540,7 +540,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.107</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.108</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1166,7 +1166,7 @@
           </optgroup>
         </select>
         <output id="image-photo-pixels" hidden></output>
-        <label id="image-photo-sheet-label" hidden><input id="image-photo-sheet" type="checkbox">4 × 6 print sheet</label>
+        <label id="image-photo-sheet-label" hidden><input id="image-photo-sheet" type="checkbox">Print sheet</label>
       </div>
     </fieldset>
     <fieldset id="image-dimensions" disabled>
@@ -1198,6 +1198,20 @@
     </fieldset>
   </form>
   <div id="image-sheet-controls" class="image-options image-option-row" aria-label="Print sheet layout" hidden>
+    <label>Paper
+      <select id="image-sheet-paper">
+        <option value="postcard">4 × 6 in</option>
+        <option value="a4">A4</option>
+      </select>
+    </label>
+    <label>Cutting gap
+      <select id="image-sheet-gap">
+        <option value="0">0 mm</option>
+        <option value="2">2 mm</option>
+        <option value="3" selected>3 mm</option>
+        <option value="5">5 mm</option>
+      </select>
+    </label>
     <button id="image-sheet-add" type="button" title="Add photos to use on this sheet">Add Photos…</button>
     <input id="image-sheet-files" type="file" accept="image/*,.svg,.avif,.bmp,.ico,.heic,.heif,.tif,.tiff" multiple hidden>
     <select id="image-sheet-photo" aria-label="Photo to place" aria-describedby="image-sheet-help">
@@ -15414,6 +15428,6 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
-<script src="./image-editor-v107.js"></script>
+<script src="./image-editor-v108.js"></script>
 </body>
 </html>

@@ -1,0 +1,1282 @@
+
+const officeImage = (() => {
+  "use strict";
+
+  const formats = {
+    "image/png": { extension: ".png", label: "PNG image" },
+    "image/jpeg": { extension: ".jpg", label: "JPEG image" },
+    "image/webp": { extension: ".webp", label: "WebP image" }
+  };
+  const pixelsPerInch = 300;
+  const mmPerInch = 25.4;
+  const photoSizes = new Map([
+    ["india-print", { mm: [35, 45], guide: "https://services1.passportindia.gov.in/psp/Apply" }],
+    ["india-upload", { pixels: [630, 810], guide: "https://eoinouakchott.gov.in/pdf/ICAO%20Photo%20guidlines%20w.e.f.%2001.09.2025.pdf" }],
+    ["us", { mm: [50.8, 50.8], guide: "https://travel.state.gov/en/passports/apply/help/photos.html" }],
+    ["uk", { mm: [35, 45], guide: "https://www.gov.uk/photos-for-passports/photo-requirements" }],
+    ["canada", { mm: [50, 70], guide: "https://www.canada.ca/en/immigration-refugees-citizenship/services/canadian-passports/photos.html",
+      note: "For paper applications, Canada requires a commercial photographer." }],
+    ["australia", { mm: [35, 45], guide: "https://www.passports.gov.au/help/passport-photos" }],
+    ["japan", { mm: [35, 45], guide: "https://www.mofa.go.jp/mofaj/toko/passport/pass_5.html" }],
+    ["postcard-portrait", { mm: [101.6, 152.4] }],
+    ["postcard-landscape", { mm: [152.4, 101.6] }],
+  ]);
+  const maxSide = 8192;
+  const maxPixels = 16 * 1024 * 1024;
+  const pane = byId("image-editor");
+  const tab = byId("btn-mode-image");
+  const viewport = byId("image-preview-scroll");
+  const preview = byId("image-preview");
+  const frame = byId("image-preview-frame");
+  const cropForm = byId("image-crop-options");
+  const cropMark = byId("image-crop-mark");
+  const cropHandles = Array.from(cropMark.querySelectorAll("button"));
+  const minimumDragSize = 8;
+  const cropButton = byId("image-crop");
+  const cropApply = byId("image-crop-apply");
+  const copyButton = byId("image-copy");
+  const pdfButton = byId("image-to-pdf");
+  const cropFields = Object.fromEntries(["x", "y", "width", "height"].map(key => [key, byId("image-crop-" + key)]));
+  const canCopyImage = typeof navigator.clipboard?.write === "function" && typeof ClipboardItem === "function";
+  const input = byId("image-file-input");
+  const settings = byId("image-settings");
+  const width = byId("image-width");
+  const height = byId("image-height");
+  const keepRatio = byId("image-lock-ratio");
+  const format = byId("image-format");
+  const depth = byId("image-depth");
+  const photoSize = byId("image-photo-size");
+  const photoSettings = byId("image-photo-settings");
+  const photoSheet = byId("image-photo-sheet");
+  const sheetControls = byId("image-sheet-controls");
+  const sheetFilesInput = byId("image-sheet-files");
+  const sheetAdd = byId("image-sheet-add");
+  const sheetPhoto = byId("image-sheet-photo");
+  const sheetPrint = byId("image-sheet-print");
+  const sheetPaper = byId("image-sheet-paper");
+  const sheetGap = byId("image-sheet-gap");
+  const sheetPapers = {
+    postcard: { label: "4 × 6 in", mm: [152.4, 101.6] },
+    a4: { label: "A4", mm: [210, 297] },
+  };
+  const sheetSlots = byId("image-sheet-slots");
+  const sheetFiles = [];
+  let sheetOrder;
+  let sheetSelection;
+  let sheetPointer;
+  const photoNote = byId("image-photo-note");
+  const photoGuide = byId("image-photo-guide");
+  const webpOption = format.querySelector('[value="image/webp"]');
+  const pngOption = format.querySelector('[value="image/png"]');
+  const cameraButton = byId("image-camera-open");
+  const cameraDialog = byId("image-camera-dialog");
+  const cameraView = byId("image-camera-view");
+  const cameraStatus = byId("image-camera-status");
+  const cameraTake = byId("image-camera-take");
+  const cameraNative = byId("image-camera-native");
+  const cameraInput = byId("image-camera-file");
+  let cameraRequest = 0;
+  let cameraStream;
+  let webpSupported = false;
+  const target = byId("image-target");
+  const targetUnit = byId("image-target-unit");
+  const allowSmaller = byId("image-allow-smaller");
+  const openButton = byId("image-open");
+  const resizeButton = byId("image-resize");
+  const saveButton = byId("image-save");
+  const originalButton = byId("image-original");
+  const fileOpenButton = byId("file-open-image");
+  const fileSaveButton = byId("file-save-image");
+  const saveDialog = byId("image-save-dialog");
+  const saveName = byId("image-save-name");
+  const destination = setupSaveDestination(saveDialog, "image-save", () => "Download");
+  const message = byId("image-message");
+  let source;
+  let working;
+  let result;
+  let cropDrag;
+  let showingOriginal = false;
+  let busy = false;
+  let zoom = 100;
+  let lastDimension = width;
+
+  function photoPreset() {
+    return photoSizes.get(photoSize.value);
+  }
+
+  function photoDimensions(preset) {
+    return preset.pixels || preset.mm.map(value => Math.round(value * pixelsPerInch / mmPerInch));
+  }
+
+  function centeredPhotoArea(image, [width, height]) {
+    const scale = Math.min(image.width / width, image.height / height);
+    const cropWidth = width * scale, cropHeight = height * scale;
+    return { x: (image.width - cropWidth) / 2, y: (image.height - cropHeight) / 2, width: cropWidth, height: cropHeight };
+  }
+
+  function photoSheetLayout(photoWidth, photoHeight) {
+    const paper = sheetPapers[sheetPaper.value];
+    const gap = Math.round(Number(sheetGap.value) * pixelsPerInch / mmPerInch);
+    const layouts = [paper.mm, [...paper.mm].reverse()].map(printSize => {
+      const [width, height] = photoDimensions({ mm: printSize });
+      return {
+        width, height, gap, printSize, paper,
+        columns: Math.floor((width - gap) / (photoWidth + gap)),
+        rows: Math.floor((height - gap) / (photoHeight + gap)),
+      };
+    });
+    return layouts.reduce((best, layout) => layout.columns * layout.rows > best.columns * best.rows ? layout : best);
+  }
+
+  function updatePhotoOptions(preset) {
+    const sheetAvailable = Boolean(preset?.mm && preset.guide);
+    pane.toggleAttribute("data-photo-preset", Boolean(preset));
+    const sizeOutput = byId("image-photo-pixels");
+    sizeOutput.hidden = !preset;
+    byId("image-photo-sheet-label").hidden = !sheetAvailable;
+    if (!sheetAvailable) photoSheet.checked = false;
+    width.readOnly = height.readOnly = Boolean(preset);
+    keepRatio.disabled = Boolean(preset);
+    webpOption.disabled = !webpSupported || Boolean(preset);
+    pngOption.disabled = Boolean(preset?.pixels);
+    if (preset && format.selectedOptions[0]?.disabled) format.value = "image/jpeg";
+    photoNote.hidden = !preset;
+    photoGuide.hidden = !preset?.guide;
+    if (!preset) return;
+    if (preset.guide) photoGuide.href = preset.guide;
+    const pixels = photoDimensions(preset);
+    sizeOutput.textContent = pixels.join(" × ") + " px" + (photoSheet.checked ? " per photo" : "");
+    const sheet = photoSheet.checked ? photoSheetLayout(...pixels) : null;
+    byId("image-photo-note-text").textContent = sheet
+      ? (sheet.columns * sheet.rows) + " slots on " + sheet.paper.label + " · " + sheetGap.value +
+        " mm cutting gap · 300 ppi. Print at actual size."
+      : preset.mm ? "300 ppi. Crop to frame your photo and print at actual size. " + (preset.note || "")
+      : "630 × 810 px JPEG. Check your mission’s file and photo requirements.";
+  }
+
+  function outputImage() {
+    return result || (!photoPreset() && working !== source ? working : undefined);
+  }
+
+  function visibleImage() {
+    return showingOriginal ? source : result && (!result.sheet || cropForm.hidden) ? result : working;
+  }
+
+  function currentFile() {
+    return (outputImage() || working)?.file;
+  }
+
+  function status(text = "", error = false) {
+    message.textContent = text;
+    message.hidden = !text;
+    message.toggleAttribute("data-error", error);
+  }
+
+  function updateControls() {
+    const preset = photoPreset();
+    for (const group of settings.querySelectorAll("fieldset")) group.disabled = busy || (!source && group !== photoSettings);
+    updatePhotoOptions(preset);
+    sheetControls.hidden = !photoSheet.checked || !cropForm.hidden;
+    pane.toggleAttribute("data-sheet-layout", !sheetControls.hidden);
+    sheetAdd.disabled = busy || !source;
+    sheetPaper.disabled = sheetGap.disabled = busy;
+    sheetPhoto.disabled = busy || !result?.sheet || showingOriginal;
+    sheetPrint.disabled = sheetPhoto.disabled || !result?.sheet?.layout.order.some(photo => photo !== null);
+    for (const slot of sheetSlots.children) slot.disabled = busy;
+    depth.hidden = format.value !== "image/png";
+    allowSmaller.disabled = !target.value || Boolean(preset);
+    cameraButton.disabled = busy;
+    resizeButton.textContent = busy && resizeButton.hasAttribute("data-encoding") ? "Preparing…" : preset ? "Prepare Photo" : "Resize Image";
+    const cropping = !cropForm.hidden;
+    const validCrop = cropping && Boolean(selectedBounds());
+    resizeButton.disabled = busy || !source || cropping;
+    cropButton.disabled = busy || !source;
+    openButton.disabled = fileOpenButton.disabled = busy;
+    saveButton.disabled = fileSaveButton.disabled = busy || !outputImage() || cropping;
+    originalButton.hidden = !outputImage();
+    originalButton.disabled = busy || cropping;
+    for (const field of Object.values(cropFields)) field.disabled = busy;
+    for (const handle of cropHandles) handle.disabled = busy;
+    cropApply.disabled = busy || !validCrop;
+    byId("image-crop-cancel").disabled = busy;
+    copyButton.disabled = busy || !source || !canCopyImage || (cropping && !validCrop);
+    copyButton.textContent = cropping ? "Copy Selection" : "Copy Image";
+    copyButton.title = canCopyImage ? "Copy a PNG to the clipboard" : "Image clipboard copying is unavailable in this browser";
+    pdfButton.disabled = busy || !source || (cropping && !validCrop);
+    originalButton.textContent = showingOriginal ? "View Result" : "View Original";
+    originalButton.setAttribute("aria-pressed", String(showingOriginal));
+    if (!pane.hidden) {
+      updatePrintControl();
+      refreshOfficeZoom();
+    }
+  }
+
+  function fileSize(bytes) {
+    if (bytes < 1000) return bytes + " B";
+    const [divisor, unit] = bytes < 1000000 ? [1000, "KB"] : [1000000, "MB"];
+    return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(bytes / divisor) + " " + unit;
+  }
+
+  function imageInfo(image) {
+    return image.width + " × " + image.height + " px · " + fileSize(image.file.size);
+  }
+
+  function sizePreview() {
+    const image = visibleImage();
+    if (!image || pane.hidden) return;
+    const fit = Math.min(1, Math.max(1, viewport.clientWidth - 26) / image.width,
+      Math.max(1, viewport.clientHeight - 26) / image.height);
+    const scale = fit * zoom / 100;
+    preview.width = Math.max(1, Math.round(image.width * scale));
+    preview.height = Math.max(1, Math.round(image.height * scale));
+  }
+
+  function showPreview() {
+    const image = visibleImage();
+    frame.hidden = !image;
+    byId("image-empty").hidden = Boolean(image);
+    if (image) {
+      if (preview.src !== image.url) preview.src = image.url;
+      preview.alt = image === source ? "Original image preview" : image === result ? "Resized image preview" : "Cropped image preview";
+    } else preview.removeAttribute("src");
+    const sourceInfo = byId("image-source-info");
+    sourceInfo.hidden = !source;
+    if (source) sourceInfo.textContent = "Original " + imageInfo(source);
+    const output = outputImage();
+    const resultInfo = byId("image-result-info");
+    resultInfo.hidden = !output;
+    if (output) resultInfo.textContent = "Result " + imageInfo(output) +
+      (output.depth ? " · " + output.depth + "-bit PNG" : "");
+    sizePreview();
+    showSheetSlots();
+    updateControls();
+  }
+
+  function clearResult() {
+    if (result) URL.revokeObjectURL(result.url);
+    result = undefined;
+    showingOriginal = false;
+    showPreview();
+  }
+
+  function setZoom(percent) {
+    zoom = percent;
+    sizePreview();
+    refreshOfficeZoom();
+  }
+
+  function openTab() {
+    if (!pane.hidden) return;
+    commitOpenCell();
+    if (sheetSizeDialog.open) closeSheetSize(false);
+    if (!editMenu.hidden) closeEditMenu();
+    if (document.body.hasAttribute("data-pdf-tab")) leavePdfTab();
+    rememberPdfTab(false);
+    fileMenu.open = markdownMenu.open = false;
+    for (const mode of ["excel", "word"]) {
+      byId(mode + "-tools").hidden = byId(mode + "-wrap").hidden = true;
+      const otherTab = byId("btn-mode-" + mode);
+      otherTab.setAttribute("aria-selected", "false");
+      otherTab.tabIndex = -1;
+    }
+    byId("sheet-formula-tools").hidden = true;
+    document.body.setAttribute("data-image-tab", "");
+    tab.setAttribute("aria-selected", "true");
+    tab.tabIndex = 0;
+    pane.hidden = false;
+    refreshCurrentFileName();
+    showPreview();
+  }
+
+  function leave() {
+    pane.hidden = true;
+    document.body.removeAttribute("data-image-tab");
+    tab.setAttribute("aria-selected", "false");
+    tab.tabIndex = -1;
+  }
+
+  function closeImage(image) {
+    if (!image) return;
+    image.picture?.close();
+    URL.revokeObjectURL(image.url);
+  }
+
+  function fitDimensions(originalWidth, originalHeight) {
+    const scale = Math.min(1, maxSide / originalWidth, maxSide / originalHeight,
+      Math.sqrt(maxPixels / (originalWidth * originalHeight)));
+    return [Math.max(1, Math.floor(originalWidth * scale)), Math.max(1, Math.floor(originalHeight * scale))];
+  }
+
+  async function openFile(file) {
+    if (!file || busy) return;
+    busy = true;
+    updateControls();
+    status("Opening image…");
+    let picture;
+    try {
+      picture = await openOfficePicture(file, true);
+      if (!picture.width || !picture.height || picture.width * picture.height > 50_000_000) {
+        throw new Error("Choose an image under 50 megapixels.");
+      }
+      const type = picture.file.type;
+      const original = { file: picture.file, picture, width: picture.width, height: picture.height,
+        url: URL.createObjectURL(picture.file) };
+      if (working !== source) closeImage(working);
+      closeImage(source);
+      source = working = original;
+      sheetFiles.length = 0;
+      resetSheetPlacement();
+      refreshSheetPhotoPicker();
+      picture = null;
+      setCropMode(false);
+      [width.value, height.value] = fitDimensions(source.width, source.height);
+      target.value = "";
+      keepRatio.checked = true;
+      lastDimension = width;
+      allowSmaller.checked = false;
+      const preset = photoPreset();
+      if (preset) {
+        [width.value, height.value] = photoDimensions(preset);
+        format.value = "image/jpeg";
+      } else {
+        format.value = type in formats && !format.querySelector('option[value="' + type + '"]').disabled ? type : "image/png";
+      }
+      depth.value = "32";
+      zoom = 100;
+      clearResult();
+      if (!pane.hidden) refreshCurrentFileName();
+      status(type === "image/gif" ? "Resizing a GIF exports one frame." : "");
+    } catch (error) {
+      picture?.close();
+      status(error.message || "Could not open this image.", true);
+    } finally {
+      busy = false;
+      updateControls();
+    }
+  }
+
+  function canvasBlob(canvas, type, quality) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob(blob => {
+        if (blob?.type === type) resolve(blob);
+        else reject(new Error("This browser cannot export " + formats[type].label + "."));
+      }, type, quality);
+    });
+  }
+
+  async function jpegWithPrintDensity(blob) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const jfif = [0x4a, 0x46, 0x49, 0x46, 0];
+    const density = [1, pixelsPerInch >> 8, pixelsPerInch & 255, pixelsPerInch >> 8, pixelsPerInch & 255];
+    if (bytes[2] === 255 && bytes[3] === 0xe0 && jfif.every((byte, index) => bytes[index + 6] === byte)) {
+      bytes.set(density, 13);
+      return new Blob([bytes], { type: "image/jpeg" });
+    }
+    const segment = Uint8Array.from([255, 0xe0, 0, 16, ...jfif, 1, 2, ...density, 0, 0]);
+    return new Blob([bytes.subarray(0, 2), segment, bytes.subarray(2)], { type: "image/jpeg" });
+  }
+
+  async function fitLossy(canvas, type, limit, printSize) {
+    const encode = async quality => {
+      const blob = await canvasBlob(canvas, type, quality);
+      return printSize && type === "image/jpeg" ? jpegWithPrintDensity(blob) : blob;
+    };
+    const normal = await encode(0.92);
+    if (!limit || normal.size <= limit) return normal;
+    let low = 0.04;
+    let high = 0.92;
+    let best = await encode(low);
+    if (best.size > limit) return best;
+    for (let pass = 0; pass < 7; pass++) {
+      const quality = (low + high) / 2;
+      const candidate = await encode(quality);
+      if (candidate.size <= limit) {
+        best = candidate;
+        low = quality;
+      } else high = quality;
+    }
+    return best;
+  }
+
+  function pixelColor(data, offset) {
+    return data[offset + 3] ? (
+      data[offset] * 16777216 + data[offset + 1] * 65536 + data[offset + 2] * 256 + data[offset + 3]
+    ) : 0;
+  }
+
+  function colorChannels(color) {
+    return [color >>> 24, (color >>> 16) & 255, (color >>> 8) & 255, color & 255];
+  }
+
+  function paletteBin(data, offset) {
+    return ((data[offset] >> 3) << 13) | ((data[offset + 1] >> 3) << 8) |
+      ((data[offset + 2] >> 3) << 3) | (data[offset + 3] >> 5);
+  }
+
+  function averageColor(bucket) {
+    return bucket.sums.map(sum => Math.round(sum / bucket.count));
+  }
+
+  function describeColors(colors) {
+    const low = [255, 255, 255, 255];
+    const high = [0, 0, 0, 0];
+    const sums = [0, 0, 0, 0];
+    let count = 0;
+    for (const color of colors) {
+      count += color.count;
+      color.channels.forEach((value, index) => {
+        low[index] = Math.min(low[index], value);
+        high[index] = Math.max(high[index], value);
+        sums[index] += value * color.count;
+      });
+    }
+    const range = high.map((max, index) => max - low[index]);
+    const span = Math.max(...range);
+    return { colors, count, sums, axis: range.indexOf(span), score: span * Math.sqrt(count) };
+  }
+
+  function adaptivePalette(data, fallbackColor) {
+    const histogram = new Map();
+    const step = Math.max(1, Math.floor(data.length / 4 / 32768)) * 4;
+    for (let offset = 0; offset < data.length; offset += step) {
+      if (!data[offset + 3]) continue;
+      const key = paletteBin(data, offset);
+      let bucket = histogram.get(key);
+      if (!bucket) {
+        bucket = { count: 0, sums: [0, 0, 0, 0] };
+        histogram.set(key, bucket);
+      }
+      for (let index = 0; index < 4; index++) bucket.sums[index] += data[offset + index];
+      bucket.count++;
+    }
+    const colors = [...histogram.values()].map(bucket => ({ count: bucket.count, channels: averageColor(bucket) }));
+    if (!colors.length) return [[0, 0, 0, 0], colorChannels(fallbackColor)];
+    const groups = [describeColors(colors)];
+    while (groups.length < 255) {
+      let next = -1;
+      for (const [index, group] of groups.entries()) {
+        if (group.colors.length > 1 && (next < 0 || group.score > groups[next].score)) next = index;
+      }
+      if (next < 0) break;
+      const { colors, axis, count } = groups[next];
+      colors.sort((first, second) => first.channels[axis] - second.channels[axis]);
+      let split = 0;
+      let subtotal = 0;
+      do {
+        subtotal += colors[split++].count;
+      } while (split < colors.length - 1 && subtotal < count / 2);
+      groups[next] = describeColors(colors.slice(0, split));
+      groups.push(describeColors(colors.slice(split)));
+    }
+    return [[0, 0, 0, 0], ...groups.map(averageColor)];
+  }
+
+  function indexPixels(data) {
+    const exact = new Map();
+    for (let offset = 0; offset < data.length && exact.size <= 256; offset += 4) {
+      const color = pixelColor(data, offset);
+      if (!exact.has(color)) exact.set(color, exact.size);
+    }
+    const indices = new Uint8Array(data.length / 4);
+    if (exact.size <= 256) {
+      for (let pixel = 0; pixel < indices.length; pixel++) indices[pixel] = exact.get(pixelColor(data, pixel * 4));
+      return { indices, palette: [...exact.keys()].map(colorChannels) };
+    }
+    const palette = adaptivePalette(data, [...exact.keys()].find(color => color !== 0));
+    const cache = new Int16Array(262144).fill(-1);
+    for (let pixel = 0; pixel < indices.length; pixel++) {
+      const offset = pixel * 4;
+      if (!data[offset + 3]) continue;
+      const key = paletteBin(data, offset);
+      if (cache[key] < 0) {
+        let nearest = 0;
+        let distance = Infinity;
+        const [red, green, blue, alpha] = colorChannels(pixelColor(data, offset));
+        for (let color = 1; color < palette.length; color++) {
+          const [r, g, b, a] = palette[color];
+          const match = (red - r) ** 2 + (green - g) ** 2 + (blue - b) ** 2 + (alpha - a) ** 2 * 2;
+          if (match < distance) {
+            nearest = color;
+            distance = match;
+          }
+        }
+        cache[key] = nearest;
+      }
+      indices[pixel] = cache[key];
+    }
+    return { indices, palette };
+  }
+
+  function pngChunk(type, data) {
+    const name = new TextEncoder().encode(type);
+    const size = new Uint8Array(4);
+    new DataView(size.buffer).setUint32(0, data.length);
+    let crc = 0xffffffff;
+    for (const segment of [name, data]) {
+      for (const byte of segment) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
+    }
+    const checksum = new Uint8Array(4);
+    new DataView(checksum.buffer).setUint32(0, crc ^ 0xffffffff);
+    return new Blob([size, name, data, checksum]);
+  }
+
+  async function encodePng(canvas, depthBits, printSize) {
+    if (typeof CompressionStream !== "function") throw new Error("This browser cannot encode PNG color depths.");
+    const { width, height } = canvas;
+    const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+    const indexed = depthBits === 8 ? indexPixels(data) : null;
+    const channels = indexed ? 1 : depthBits / 8;
+    const stride = width * channels;
+    const scanlines = new Uint8Array((stride + 1) * height);
+    for (let y = 0; y < height; y++) {
+      const row = y * (stride + 1);
+      if (indexed) {
+        scanlines.set(indexed.indices.subarray(y * width, (y + 1) * width), row + 1);
+        continue;
+      }
+      // PNG Sub filter stores the difference from the same channel of the preceding pixel.
+      scanlines[row] = 1;
+      for (let x = 0; x < width; x++) {
+        const offset = (y * width + x) * 4;
+        for (let channel = 0; channel < channels; channel++) {
+          scanlines[row + 1 + x * channels + channel] = data[offset + channel] - (x ? data[offset - 4 + channel] : 0);
+        }
+      }
+    }
+    const header = new Uint8Array(13);
+    const dimensions = new DataView(header.buffer);
+    dimensions.setUint32(0, width);
+    dimensions.setUint32(4, height);
+    header[8] = 8;
+    header[9] = indexed ? 3 : channels === 3 ? 2 : 6;
+    const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk("IHDR", header)];
+    if (printSize) {
+      const density = new Uint8Array(9);
+      const fields = new DataView(density.buffer);
+      const pixelsPerMeter = Math.round(pixelsPerInch * 1000 / mmPerInch);
+      fields.setUint32(0, pixelsPerMeter);
+      fields.setUint32(4, pixelsPerMeter);
+      fields.setUint8(8, 1);
+      parts.push(pngChunk("pHYs", density));
+    }
+    if (indexed) {
+      parts.push(pngChunk("PLTE", Uint8Array.from(indexed.palette.flatMap(color => color.slice(0, 3)))));
+      const alpha = Uint8Array.from(indexed.palette.map(color => color[3]));
+      if (alpha.some(value => value !== 255)) parts.push(pngChunk("tRNS", alpha));
+    }
+    const stream = new Blob([scanlines]).stream().pipeThrough(new CompressionStream("deflate"));
+    parts.push(pngChunk("IDAT", new Uint8Array(await new Response(stream).arrayBuffer())));
+    parts.push(pngChunk("IEND", new Uint8Array(0)));
+    return new Blob(parts, { type: "image/png" });
+  }
+
+  function sheetPhotoName(index) {
+    if (index === null) return "Empty";
+    return index === 0 ? source.file.name : sheetFiles[index - 1].name;
+  }
+
+  function refreshSheetPhotoPicker() {
+    const selection = sheetPhoto.value;
+    while (sheetPhoto.options.length > 2) sheetPhoto.remove(2);
+    if (!source) return;
+    for (const [index, file] of [source.file, ...sheetFiles].entries()) {
+      sheetPhoto.add(new Option(file.name, String(index)));
+    }
+    if (Array.from(sheetPhoto.options).some(option => option.value === selection)) sheetPhoto.value = selection;
+  }
+
+  function resetSheetPlacement() {
+    sheetOrder = sheetSelection = sheetPointer = null;
+    sheetPhoto.value = "move";
+  }
+
+  function photoSheetOrder(count) {
+    const photos = sheetFiles.length + 1;
+    const repeat = photos === 1 && (!sheetOrder || sheetOrder.every(photo => photo === 0));
+    return Array.from({ length: count }, (_, index) => {
+      if (repeat) return 0;
+      if (sheetOrder) return sheetOrder[index] ?? null;
+      return index < photos ? index : null;
+    });
+  }
+
+  function sheetPhotoBox(layout, width, height, index) {
+    const { gap, rows, columns } = layout;
+    const gridWidth = columns * width + (columns - 1) * gap;
+    const gridHeight = rows * height + (rows - 1) * gap;
+    return {
+      x: Math.floor((layout.width - gridWidth) / 2) + (index % columns) * (width + gap),
+      y: Math.floor((layout.height - gridHeight) / 2) + Math.floor(index / columns) * (height + gap),
+      width, height,
+    };
+  }
+
+  async function drawPhotoSheet(context, original, request) {
+    const { width, height, sheet } = request;
+    const used = [...new Set(sheet.order)].filter(index => index !== null);
+    for (const photoIndex of used) {
+      let picture;
+      try {
+        picture = photoIndex === 0 ? original.picture : await openOfficePicture(sheetFiles[photoIndex - 1], true);
+        if (picture.width * picture.height > 50_000_000) throw new Error("The image is larger than 50 megapixels.");
+        const area = centeredPhotoArea(picture, [width, height]);
+        for (const [slot, index] of sheet.order.entries()) {
+          if (index !== photoIndex) continue;
+          const box = sheetPhotoBox(sheet, width, height, slot);
+          context.drawImage(picture.drawable, area.x, area.y, area.width, area.height, box.x, box.y, width, height);
+        }
+      } catch (error) {
+        throw new Error(sheetPhotoName(photoIndex) + ": " + (error.message || "Could not prepare this photo."));
+      } finally {
+        if (photoIndex !== 0) picture?.close();
+      }
+    }
+    context.lineWidth = 2;
+    context.strokeStyle = "#5a5a5a";
+    context.setLineDash([11, 7]);
+    for (const [slot, index] of sheet.order.entries()) {
+      if (index === null) continue;
+      const { x, y } = sheetPhotoBox(sheet, width, height, slot);
+      if (!sheet.gap) {
+        context.strokeRect(x + 1, y + 1, width - 2, height - 2);
+        continue;
+      }
+      // Put trim marks in the white space, aligned with the exact photo edges.
+      const length = Math.floor(sheet.gap / 2) - 1;
+      context.beginPath();
+      for (const [left, dx] of [[x, -1], [x + width, 1]]) {
+        for (const [top, dy] of [[y, -1], [y + height, 1]]) {
+          context.moveTo(left + 2 * dx, top);
+          context.lineTo(left + length * dx, top);
+          context.moveTo(left, top + 2 * dy);
+          context.lineTo(left, top + length * dy);
+        }
+      }
+      context.stroke();
+    }
+    context.setLineDash([]);
+  }
+
+  function showSheetSlots() {
+    const sheet = result?.sheet;
+    sheetSlots.hidden = !sheet || !photoSheet.checked || showingOriginal || !cropForm.hidden;
+    if (sheetSlots.hidden) return;
+    const { layout, photoWidth, photoHeight } = sheet;
+    const fragment = document.createDocumentFragment();
+    for (const [index, photo] of layout.order.entries()) {
+      const button = document.createElement("button");
+      button.type = "button";
+      const box = sheetPhotoBox(layout, photoWidth, photoHeight, index);
+      Object.assign(button.style, {
+        left: 100 * box.x / layout.width + "%", top: 100 * box.y / layout.height + "%",
+        width: 100 * box.width / layout.width + "%", height: 100 * box.height / layout.height + "%",
+      });
+      button.dataset.slot = index;
+      button.title = "Slot " + (index + 1) + " · " + sheetPhotoName(photo);
+      button.setAttribute("aria-label", button.title);
+      button.setAttribute("aria-pressed", String(sheetSelection === index));
+      button.toggleAttribute("data-empty", photo === null);
+      fragment.append(button);
+    }
+    const focused = document.activeElement?.closest("#image-sheet-slots button");
+    sheetSlots.replaceChildren(fragment);
+    if (focused) sheetSlots.children[focused.dataset.slot]?.focus({ preventScroll: true });
+    sheetSlots.toggleAttribute("data-placing", sheetPhoto.value !== "move");
+  }
+
+  async function editSheetSlot(index, from = null) {
+    const sheet = result?.sheet?.layout;
+    if (busy || !sheet || sheetSlots.hidden || index < 0 || index >= sheet.order.length) return;
+    const order = [...sheet.order];
+    if (from !== null && from !== index) {
+      [order[from], order[index]] = [order[index], order[from]];
+    } else if (sheetPhoto.value !== "move") {
+      order[index] = sheetPhoto.value === "empty" ? null : Number(sheetPhoto.value);
+    } else if (sheetSelection !== null && sheetSelection !== index) {
+      [order[sheetSelection], order[index]] = [order[index], order[sheetSelection]];
+    } else {
+      sheetSelection = sheetSelection === index || order[index] === null ? null : index;
+      for (const [slot, button] of Array.from(sheetSlots.children).entries()) {
+        button.setAttribute("aria-pressed", String(slot === sheetSelection));
+      }
+      return;
+    }
+    const prior = sheetOrder;
+    sheetOrder = order;
+    sheetSelection = null;
+    await resize();
+    if (result?.sheet?.layout.order !== sheetOrder) sheetOrder = prior;
+    if (!pane.hidden && !sheetSlots.hidden) sheetSlots.children[index]?.focus({ preventScroll: true });
+  }
+
+  function addPhotosToSheet(files) {
+    if (busy || !working || !photoSheet.checked || !files.length) return;
+    sheetFiles.push(...files);
+    refreshSheetPhotoPicker();
+    if (!sheetOrder || sheetOrder.every(photo => photo === 0)) sheetOrder = null;
+    if (!result?.sheet || !sheetOrder) void resize();
+  }
+
+  async function renderImage(original, request) {
+    let { width, height } = request;
+    const area = request.photo ? centeredPhotoArea(original, [width, height])
+      : { x: 0, y: 0, width: original.width, height: original.height };
+    const sheet = request.sheet;
+    if (sheet) ({ width, height } = sheet);
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d", { willReadFrequently: request.type === "image/png" });
+    if (!context) throw new Error("Could not start the image renderer.");
+    try {
+      let blob;
+      for (let pass = 0; pass < 9; pass++) {
+        canvas.width = width;
+        canvas.height = height;
+        context.imageSmoothingQuality = "high";
+        if (sheet || request.type === "image/jpeg" || request.depth === 24) {
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, width, height);
+        }
+        if (sheet) {
+          await drawPhotoSheet(context, original, request);
+        } else {
+          context.drawImage(original.picture.drawable, area.x, area.y, area.width, area.height, 0, 0, width, height);
+        }
+        blob = request.type === "image/png" ? await encodePng(canvas, request.depth, request.printSize)
+          : await fitLossy(canvas, request.type, request.limit, request.printSize);
+        if (!request.limit || blob.size <= request.limit || !request.smaller ||
+            (width === 1 && height === 1) || pass === 8) break;
+        const factor = Math.max(0.12, Math.min(0.9, Math.sqrt(request.limit / blob.size) * 0.94));
+        width = Math.max(1, Math.floor(width * factor));
+        height = Math.max(1, Math.floor(height * factor));
+      }
+      return { blob, width, height };
+    } finally {
+      canvas.width = canvas.height = 1;
+    }
+  }
+
+  async function resize() {
+    if (!source || busy) return;
+    const type = format.value;
+    const preset = photoPreset();
+    const sheet = preset?.mm && photoSheet.checked ? photoSheetLayout(width.valueAsNumber, height.valueAsNumber) : null;
+    if (sheet) sheet.order = photoSheetOrder(sheet.columns * sheet.rows);
+    const request = { type, width: width.valueAsNumber, height: height.valueAsNumber,
+      photo: Boolean(preset), sheet,
+      printSize: sheet?.printSize || preset?.mm,
+      depth: type === "image/png" ? Number(depth.value) : null,
+      limit: target.value ? Math.floor(target.valueAsNumber * Number(targetUnit.value)) : 0,
+      smaller: !preset && allowSmaller.checked };
+    if (request.width * request.height > maxPixels) {
+      status("Choose dimensions with a total of 16 megapixels or less.", true);
+      return;
+    }
+    busy = true;
+    resizeButton.dataset.encoding = "";
+    updateControls();
+    status("Preparing the preview…");
+    try {
+      const image = await renderImage(working, request);
+      const stem = mailName(source.file.name.replace(/\.[^.]+$/, "")).slice(0, 109);
+      const suffix = preset ? "-" + photoSize.value + (sheet ? "-sheet" : "") : "-resized";
+      const file = new File([image.blob], stem + suffix + formats[type].extension, { type });
+      const url = URL.createObjectURL(file);
+      if (result) URL.revokeObjectURL(result.url);
+      result = { file, url, width: image.width, height: image.height, depth: request.depth, printSize: request.printSize,
+        postcard: photoSize.value.startsWith("postcard-"),
+        sheet: sheet ? { layout: sheet, photoWidth: request.width, photoHeight: request.height } : null };
+      if (sheet) sheetOrder = sheet.order;
+      showingOriginal = false;
+      showPreview();
+      if (request.limit && file.size > request.limit) {
+        const advice = preset ? " Increase the size limit or select JPEG if available." : " Try a smaller resolution or a different format.";
+        status("The result is above " + fileSize(request.limit) + "." + advice, true);
+      } else if (!preset && (image.width !== request.width || image.height !== request.height)) {
+        status("Dimensions reduced to meet the size target.");
+      } else status();
+    } catch (error) {
+      status(error.message || "Could not resize this image.", true);
+    } finally {
+      busy = false;
+      resizeButton.removeAttribute("data-encoding");
+      updateControls();
+    }
+  }
+
+  function saveAs() {
+    const output = outputImage();
+    if (!output || busy || !cropForm.hidden || document.querySelector("dialog[open]")) return;
+    fileMenu.open = false;
+    saveName.value = output.file.name;
+    saveName.setCustomValidity("");
+    destination.reset();
+    saveDialog.showModal();
+    saveName.focus();
+    saveName.setSelectionRange(0, saveName.value.lastIndexOf("."));
+  }
+
+  byId("image-save-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const file = outputImage()?.file;
+    if (!file) return;
+    const { extension, label } = formats[file.type];
+    const name = cleanOfficeFilename(saveName.value.replace(/\.(png|jpe?g|webp)$/i, "") + extension, extension);
+    if (!name) {
+      saveName.setCustomValidity("Enter a valid image file name.");
+      saveName.reportValidity();
+      return;
+    }
+    const saved = await destination.save(name, file.type, extension, label, () => file);
+    if (saved) {
+      saveDialog.close();
+      status((saved.downloaded ? "Downloaded " : "Saved ") + saved.name + ".");
+    }
+  });
+
+  async function print(usePhotoPaper = false) {
+    const file = currentFile();
+    if (!file || busy) return;
+    fileMenu.open = false;
+    const image = outputImage() || working;
+    const landscape = image.width > image.height;
+    const sheetPaperSize = image.sheet?.layout.paper;
+    const useExactPaper = Boolean(image.printSize && (usePhotoPaper || image.postcard || sheetPaperSize === sheetPapers.a4));
+    try {
+      await openOfficePrintFrame(file.name, landscape ? 1031 : 702, (doc, blobUrl) => {
+        const css = doc.createElement("style");
+        const pageRule = useExactPaper ? image.printSize.map(value => value + "mm").join(" ") + ";margin:0"
+          : "A4 " + (landscape ? "landscape" : "portrait") + ";margin:12mm";
+        const maximum = useExactPaper ? "none" : landscape ? "184mm" : "270mm";
+        css.textContent = "@page{size:" + pageRule + "}body{margin:0;text-align:center}img{display:block;margin:0 auto;" +
+          "max-width:100%;max-height:" + maximum + ";object-fit:contain}";
+        const picture = doc.createElement("img");
+        picture.src = blobUrl(file);
+        picture.alt = "Image to print";
+        if (image.printSize) {
+          picture.style.width = image.printSize[0] + "mm";
+          picture.style.height = image.printSize[1] + "mm";
+        }
+        doc.head.append(css);
+        doc.body.append(picture);
+      }, () => status(useExactPaper
+        ? "Choose " + (sheetPaperSize?.label || "4 × 6 in") + " paper and Actual size (100%) in the print dialog."
+        : "Select a printer in the print dialog."));
+    } catch {
+      status("Could not prepare the image for printing.", true);
+    }
+  }
+
+  function pickFile() {
+    if (busy) return;
+    fileMenu.open = false;
+    input.click();
+  }
+
+  function stopCamera() {
+    ++cameraRequest;
+    cameraStream?.getTracks().forEach(track => track.stop());
+    cameraStream = undefined;
+    cameraView.srcObject = null;
+    cameraView.hidden = true;
+    cameraTake.disabled = true;
+  }
+
+  async function openCamera() {
+    if (busy || document.querySelector("dialog[open]")) return;
+    cameraStatus.textContent = "Starting the camera…";
+    cameraNative.hidden = true;
+    cameraDialog.showModal();
+    const request = ++cameraRequest;
+    try {
+      const stream = await navigator.mediaDevices?.getUserMedia({
+        video: { facingMode: { ideal: "user" }, width: { ideal: 1920 }, height: { ideal: 1440 } },
+        audio: false,
+      });
+      if (!stream) throw new Error("Camera unavailable.");
+      if (request !== cameraRequest || !cameraDialog.open) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      cameraStream = stream;
+      cameraView.srcObject = stream;
+      cameraView.hidden = false;
+      await cameraView.play();
+      if (request !== cameraRequest || !cameraDialog.open) return;
+      cameraStatus.textContent = "Center your head and shoulders in the frame.";
+      cameraTake.disabled = false;
+    } catch {
+      if (request !== cameraRequest || !cameraDialog.open) return;
+      stopCamera();
+      cameraStatus.textContent = "The camera could not open here. Use your device camera or open a saved photo.";
+      cameraNative.hidden = false;
+    }
+  }
+
+  cameraButton.onclick = () => void openCamera();
+  cameraDialog.onclose = stopCamera;
+  window.addEventListener("pagehide", stopCamera);
+  byId("image-camera-close").onclick = () => cameraDialog.close();
+  cameraNative.onclick = () => cameraInput.click();
+  cameraInput.onchange = () => {
+    const [file] = cameraInput.files;
+    cameraInput.value = "";
+    if (!file) return;
+    cameraDialog.close();
+    void openFile(file);
+  };
+  cameraTake.onclick = async () => {
+    if (!cameraStream || !cameraView.videoWidth) return;
+    const request = cameraRequest;
+    cameraTake.disabled = true;
+    const canvas = document.createElement("canvas");
+    canvas.width = cameraView.videoWidth;
+    canvas.height = cameraView.videoHeight;
+    try {
+      canvas.getContext("2d").drawImage(cameraView, 0, 0);
+      const photo = await canvasBlob(canvas, "image/jpeg", 0.95);
+      if (request !== cameraRequest || !cameraDialog.open) return;
+      cameraDialog.close();
+      await openFile(new File([photo], "Camera photo.jpg", { type: "image/jpeg" }));
+    } catch {
+      if (request === cameraRequest && cameraDialog.open) {
+        cameraStatus.textContent = "Could not capture a photo. Try again.";
+        cameraTake.disabled = false;
+      }
+    } finally {
+      canvas.width = canvas.height = 1;
+    }
+  };
+
+  openButton.onclick = fileOpenButton.onclick = pickFile;
+  input.onchange = () => {
+    const file = input.files[0];
+    input.value = "";
+    void openFile(file);
+  };
+  viewport.addEventListener("dragover", event => {
+    if (event.dataTransfer.types.includes("Files")) {
+      event.preventDefault();
+      viewport.toggleAttribute("data-dragging", !busy);
+    }
+  });
+  viewport.addEventListener("dragleave", event => {
+    if (!viewport.contains(event.relatedTarget)) viewport.removeAttribute("data-dragging");
+  });
+  viewport.addEventListener("drop", event => {
+    event.preventDefault();
+    viewport.removeAttribute("data-dragging");
+    if (photoSheet.checked && working) addPhotosToSheet(Array.from(event.dataTransfer.files));
+    else void openFile(event.dataTransfer.files[0]);
+  });
+  settings.addEventListener("input", event => {
+    const field = event.target;
+    if (field === photoSize) {
+      const preset = photoPreset();
+      photoSheet.checked = false;
+      resetSheetPlacement();
+      if (working) {
+        [width.value, height.value] = preset ? photoDimensions(preset) : fitDimensions(working.width, working.height);
+      }
+      if (preset) format.value = "image/jpeg";
+    }
+    const changingDimension = field === width || field === height;
+    if (changingDimension) lastDimension = field;
+    if (field === keepRatio && !keepRatio.checked) return;
+    if (source && keepRatio.checked && (changingDimension || field === keepRatio) &&
+        lastDimension.validity.valid) {
+      const editingWidth = lastDimension === width;
+      const ratio = editingWidth ? working.height / working.width : working.width / working.height;
+      const otherDimension = editingWidth ? height : width;
+      otherDimension.value = Math.max(1, Math.round(lastDimension.valueAsNumber * ratio));
+    }
+    clearResult();
+    status();
+    if (field === photoSheet && photoSheet.checked && working && settings.reportValidity()) void resize();
+  });
+  settings.addEventListener("submit", event => {
+    event.preventDefault();
+    void resize();
+  });
+  originalButton.onclick = () => {
+    showingOriginal = !showingOriginal;
+    showPreview();
+  };
+  function updateCropMark() {
+    const image = visibleImage();
+    const { x, y, width, height } = cropFields;
+    x.max = image.width - 1;
+    y.max = image.height - 1;
+    width.max = image.width - (x.valueAsNumber || 0);
+    height.max = image.height - (y.valueAsNumber || 0);
+    const bounds = selectedBounds();
+    cropMark.hidden = !bounds;
+    if (bounds) {
+      const left = bounds.x / image.width;
+      const top = bounds.y / image.height;
+      const right = (image.width - bounds.x - bounds.width) / image.width;
+      const bottom = (image.height - bounds.y - bounds.height) / image.height;
+      cropMark.style.inset = [top, right, bottom, left].map(value => 100 * value + "%").join(" ");
+      preview.style.setProperty("--image-crop-clip", "inset(" + cropMark.style.inset + ")");
+    } else preview.style.removeProperty("--image-crop-clip");
+    updateControls();
+  }
+
+  function selectedBounds() {
+    if (cropForm.hidden || Object.values(cropFields).some(field =>
+        !Number.isInteger(field.valueAsNumber) || field.valueAsNumber < Number(field.min) ||
+        field.valueAsNumber > Number(field.max))) return null;
+    return Object.fromEntries(Object.entries(cropFields).map(([name, field]) => [name, field.valueAsNumber]));
+  }
+
+  function setCropMode(active) {
+    cropDrag = null;
+    cropForm.hidden = byId("image-crop-help").hidden = !active;
+    settings.hidden = active;
+    pane.toggleAttribute("data-cropping", active);
+    if (result?.sheet) showPreview();
+    else showSheetSlots();
+    cropButton.setAttribute("aria-expanded", String(active));
+    if (!active) {
+      cropMark.hidden = true;
+      preview.style.removeProperty("--image-crop-clip");
+      updateControls();
+      return;
+    }
+    const image = visibleImage();
+    const preset = photoPreset();
+    const area = preset && !image.sheet ? centeredPhotoArea(image, photoDimensions(preset))
+      : { x: 0, y: 0, width: image.width, height: image.height };
+    setCropBounds({
+      x: Math.floor(area.x), y: Math.floor(area.y),
+      width: Math.max(1, Math.floor(area.width)), height: Math.max(1, Math.floor(area.height)),
+    });
+  }
+
+  function setCropBounds({ x, y, width, height }) {
+    cropFields.x.value = x;
+    cropFields.y.value = y;
+    cropFields.width.value = width;
+    cropFields.height.value = height;
+    updateCropMark();
+  }
+
+  function cropPoint(event, rect, image) {
+    return {
+      x: Math.round((event.clientX - rect.left) / rect.width * image.width),
+      y: Math.round((event.clientY - rect.top) / rect.height * image.height),
+    };
+  }
+
+  function clampCrop(value, minimum, maximum) {
+    return Math.min(maximum, Math.max(minimum, value));
+  }
+
+  function resizeCropCorner(corner, bounds, dx, dy, image, minWidth = 1, minHeight = 1) {
+    let left = bounds.x, top = bounds.y, right = left + bounds.width, bottom = top + bounds.height;
+    const limitWidth = Math.min(minWidth, bounds.width);
+    const limitHeight = Math.min(minHeight, bounds.height);
+    if (corner.endsWith("w")) left = clampCrop(left + dx, 0, right - limitWidth);
+    else right = clampCrop(right + dx, left + limitWidth, image.width);
+    if (corner.startsWith("n")) top = clampCrop(top + dy, 0, bottom - limitHeight);
+    else bottom = clampCrop(bottom + dy, top + limitHeight, image.height);
+    setCropBounds({ x: left, y: top, width: right - left, height: bottom - top });
+  }
+
+  function moveCropDrag(event, complete = false) {
+    if (cropDrag?.pointer !== event.pointerId || busy) return;
+    const { rect, image, corner, start, bounds, minWidth, minHeight } = cropDrag;
+    const pointer = cropPoint(event, rect, image);
+    if (corner) {
+      resizeCropCorner(corner, bounds, pointer.x - start.x, pointer.y - start.y, image, minWidth, minHeight);
+      return;
+    }
+    const end = { x: clampCrop(pointer.x, 0, image.width), y: clampCrop(pointer.y, 0, image.height) };
+    const width = Math.abs(end.x - start.x);
+    const height = Math.abs(end.y - start.y);
+    if (width < minWidth || height < minHeight) {
+      if (complete && bounds) setCropBounds(bounds);
+      return;
+    }
+    setCropBounds({ x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), width, height });
+  }
+
+  async function selectionPng(image, bounds) {
+    const area = bounds || { x: 0, y: 0, width: image.width, height: image.height };
+    if (area.width > maxSide || area.height > maxSide || area.width * area.height > maxPixels) {
+      throw new Error("Select a smaller area or resize the image first.");
+    }
+    if (!bounds && image.file.type === "image/png") return image.file;
+    const picture = image.picture || await bitmapOfficePicture(image.file);
+    const canvas = document.createElement("canvas");
+    canvas.width = area.width;
+    canvas.height = area.height;
+    try {
+      canvas.getContext("2d").drawImage(picture.drawable, area.x, area.y, area.width, area.height,
+        0, 0, area.width, area.height);
+      const blob = await canvasBlob(canvas, "image/png");
+      const stem = mailName(source.file.name.replace(/\.[^.]+$/, "")).slice(0, 109);
+      return new File([blob], stem + (bounds ? "-crop" : "") + ".png", { type: "image/png" });
+    } finally {
+      if (picture !== image.picture) picture.close();
+      canvas.width = canvas.height = 1;
+    }
+  }
+
+  async function useImage(action) {
+    const image = visibleImage();
+    const bounds = selectedBounds();
+    if (!image || busy || (!cropForm.hidden && !bounds)) return;
+    let preparePhoto = false;
+    busy = true;
+    updateControls();
+    status(action === "copy" ? "Copying image…" : action === "pdf" ? "Preparing image for PDF…" : "Applying crop…");
+    try {
+      if (action === "copy") {
+        // Start Clipboard.write in the user gesture, including on WebKit.
+        const png = selectionPng(image, bounds);
+        void png.catch(() => {});
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+        documentCopyIsCurrent = sheetCopyIsCurrent = false;
+        status(bounds ? "Selection copied as PNG." : "Image copied as PNG.");
+      } else if (action === "pdf") {
+        const file = bounds ? await selectionPng(image, bounds) : image.file;
+        const added = await addEditorImageToPdf(file);
+        status(added ? "Image added to PDF." : "");
+      } else {
+        const file = await selectionPng(image, bounds);
+        const picture = await bitmapOfficePicture(file);
+        if (working !== source) closeImage(working);
+        working = { file, picture, width: bounds.width, height: bounds.height,
+          url: URL.createObjectURL(file) };
+        const preset = photoPreset();
+        [width.value, height.value] = preset ? photoDimensions(preset) : [working.width, working.height];
+        lastDimension = width;
+        zoom = 100;
+        setCropMode(false);
+        clearResult();
+        viewport.scrollLeft = viewport.scrollTop = 0;
+        cropButton.focus({ preventScroll: true });
+        preparePhoto = Boolean(preset);
+        if (!preparePhoto) status("Crop applied. Save As to save the cropped PNG.");
+      }
+    } catch (error) {
+      status(action === "copy" && error.name === "NotAllowedError"
+        ? "Clipboard access is unavailable. Use Add to PDF or save the image." : error.message, true);
+    } finally {
+      busy = false;
+      updateControls();
+    }
+    if (preparePhoto) void resize();
+  }
+
+  sheetAdd.onclick = () => sheetFilesInput.click();
+  sheetFilesInput.onchange = () => {
+    const files = Array.from(sheetFilesInput.files);
+    sheetFilesInput.value = "";
+    addPhotosToSheet(files);
+  };
+  sheetPhoto.onchange = () => {
+    sheetSelection = null;
+    showSheetSlots();
+  };
+  sheetPaper.onchange = sheetGap.onchange = () => {
+    sheetSelection = null;
+    if (working && settings.reportValidity()) {
+      clearResult();
+      void resize();
+    } else updateControls();
+  };
+  sheetPrint.onclick = () => void print(true);
+  sheetSlots.onclick = event => {
+    if (event.detail !== 0) return;
+    const button = event.target.closest("button[data-slot]");
+    if (button) void editSheetSlot(Number(button.dataset.slot));
+  };
+  sheetSlots.onpointerdown = event => {
+    const slot = event.target.closest("button[data-slot]");
+    if (busy || !slot || !event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
+    slot.focus({ preventScroll: true });
+    sheetPointer = { id: event.pointerId, slot: Number(slot.dataset.slot) };
+    sheetSlots.setPointerCapture(event.pointerId);
+  };
+  sheetSlots.onpointerup = event => {
+    if (sheetPointer?.id !== event.pointerId) return;
+    const from = sheetPointer.slot;
+    sheetPointer = null;
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest("#image-sheet-slots button");
+    if (!target) return;
+    const to = Number(target.dataset.slot);
+    const canMove = sheetPhoto.value === "move" && result?.sheet?.layout.order[from] !== null;
+    void editSheetSlot(to, canMove ? from : null);
+  };
+  sheetSlots.onlostpointercapture = () => { sheetPointer = null; };
+
+  cropButton.onclick = () => setCropMode(cropForm.hidden);
+  byId("image-crop-cancel").onclick = () => {
+    setCropMode(false);
+    cropButton.focus();
+  };
+  cropForm.addEventListener("input", updateCropMark);
+  cropForm.onsubmit = event => {
+    event.preventDefault();
+    void useImage("crop");
+  };
+  frame.onpointerdown = event => {
+    if (cropForm.hidden || busy || event.button !== 0 || !event.isPrimary) return;
+    const rect = preview.getBoundingClientRect();
+    const image = visibleImage();
+    const bounds = selectedBounds();
+    const corner = bounds && event.target.closest("[data-crop-corner]")?.dataset.cropCorner;
+    const point = cropPoint(event, rect, image);
+    const start = corner ? point : { x: clampCrop(point.x, 0, image.width), y: clampCrop(point.y, 0, image.height) };
+    cropDrag = { pointer: event.pointerId, rect, image, start, bounds, corner,
+      minWidth: Math.min(image.width, Math.ceil(minimumDragSize * image.width / rect.width)),
+      minHeight: Math.min(image.height, Math.ceil(minimumDragSize * image.height / rect.height)) };
+    frame.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  };
+  frame.onpointermove = event => moveCropDrag(event);
+  frame.onpointerup = event => {
+    moveCropDrag(event, true);
+    if (cropDrag?.pointer === event.pointerId) cropDrag = null;
+  };
+  frame.onpointercancel = event => {
+    if (cropDrag?.pointer === event.pointerId && cropDrag.bounds) setCropBounds(cropDrag.bounds);
+  };
+  frame.onlostpointercapture = () => { cropDrag = null; };
+  cropMark.onkeydown = event => {
+    const corner = event.target.dataset.cropCorner;
+    const bounds = selectedBounds();
+    if (!corner || !bounds || busy || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    const step = event.shiftKey ? 10 : 1;
+    const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+    const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+    event.preventDefault();
+    resizeCropCorner(corner, bounds, dx, dy, visibleImage());
+  };
+  copyButton.onclick = () => void useImage("copy");
+  pdfButton.onclick = () => void useImage("pdf");
+  viewport.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !cropForm.hidden && !busy) {
+      event.preventDefault();
+      setCropMode(false);
+      cropButton.focus();
+    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c" && !copyButton.disabled) {
+      event.preventDefault();
+      void useImage("copy");
+    }
+  });
+  saveButton.onclick = fileSaveButton.onclick = saveAs;
+  byId("image-save-cancel").onclick = () => saveDialog.close();
+  saveName.oninput = () => saveName.setCustomValidity("");
+  new ResizeObserver(sizePreview).observe(viewport);
+
+  const probe = document.createElement("canvas");
+  probe.width = probe.height = 1;
+  webpSupported = probe.toDataURL("image/webp").startsWith("data:image/webp");
+  tab.disabled = false;
+  updateControls();
+  return { openTab, leave, currentFile, saveAs, print, setZoom,
+    fileName: () => source?.file.name || "New Image", percent: () => zoom };
+})();
