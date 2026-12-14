@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v110-1">
+<meta name="office-lite-build" content="v111-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -134,6 +134,18 @@
   #image-preview-scroll { flex: 1; min-height: 145px; overflow: auto; background: var(--canvas); }
   .image-preview-stage { width: max-content; min-width: 100%; min-height: 100%; display: flex; padding: 12px; box-sizing: border-box; }
   .image-preview-frame { position: relative; flex: none; margin: auto; }
+  #image-measure[aria-pressed="true"] { background: var(--primary-bg); color: #fff; border-color: var(--primary-bg); }
+  #image-measure-layer { position: absolute; inset: 0; z-index: 3; touch-action: none; cursor: crosshair; }
+  .image-measure-line { position: absolute; height: 2px; background: #11604b;
+    box-shadow: 0 0 0 1px #fff; transform-origin: left center; pointer-events: none; }
+  .image-measure-point { position: absolute; width: 9px; height: 9px; border: 2px solid #fff;
+    border-radius: 50%; background: #11604b; transform: translate(-50%, -50%); pointer-events: none; }
+  #image-measure-value { position: absolute; transform: translate(-50%, -120%);
+    padding: 4px 7px; border-radius: 5px; background: #174d3e; color: #fff;
+    font-size: 13px; font-weight: 700; white-space: nowrap; pointer-events: none; }
+  #image-measure-value[data-below] { transform: translate(-50%, 20%); }
+  #image-measure-help { margin: 0; padding: 5px 12px; font-size: 13px; color: var(--quiet); background: var(--paper); }
+  #image-measure-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   #image-editor[data-cropping] .image-preview-frame { cursor: crosshair; touch-action: none; }
   #image-editor[data-cropping] #image-preview {
     pointer-events: none; clip-path: var(--image-crop-clip, none); border-radius: 0; box-shadow: none; }
@@ -540,7 +552,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.110</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.111</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1142,6 +1154,8 @@
     <button id="image-copy" type="button" disabled title="Copy the image or crop selection to the clipboard">Copy Image</button>
     <button id="image-to-pdf" type="button" disabled title="Add the image or crop selection to a PDF page">Add to PDF</button>
     <button id="image-save" type="button" disabled>Save As…</button>
+    <button id="image-measure" type="button" aria-pressed="false" aria-controls="image-measure-layer"
+      title="Prepare a print-size photo or sheet to measure it in millimetres" disabled>Measure</button>
     <button id="image-original" type="button" aria-pressed="false" title="Compare the resized preview with the original" hidden>View Original</button>
     <input id="image-file-input" type="file" accept="image/*,.svg,.avif,.bmp,.ico,.heic,.heif,.tif,.tiff" hidden>
   </div>
@@ -1239,6 +1253,7 @@
     <button id="image-crop-cancel" type="button">Cancel</button>
   </form>
   <p id="image-crop-help" hidden>Drag a corner to adjust the crop, drag to draw a new box, or enter exact pixels.</p>
+  <p id="image-measure-help" hidden>Drag between two points. Edges snap when you get close. Hold Shift for a horizontal or vertical line.</p>
   <div id="image-preview-scroll" tabindex="0" aria-label="Image preview">
     <div class="image-preview-stage">
       <p id="image-empty">Open or drop an image, such as PNG, JPEG, SVG, or WebP.</p>
@@ -1251,10 +1266,19 @@
           <button type="button" data-crop-corner="se" aria-label="Bottom right crop corner"></button>
         </div>
         <div id="image-sheet-slots" role="group" aria-label="Positions on the print sheet" hidden></div>
+        <div id="image-measure-layer" aria-hidden="true" hidden>
+          <div id="image-measure-marks" hidden>
+            <span id="image-measure-line" class="image-measure-line"></span>
+            <span id="image-measure-start" class="image-measure-point"></span>
+            <span id="image-measure-end" class="image-measure-point"></span>
+            <span id="image-measure-value"></span>
+          </div>
+        </div>
       </div>
     </div>
   </div>
   <div id="image-info">
+    <p id="image-measure-status" role="status"></p>
     <p id="image-source-info" hidden></p>
     <p id="image-result-info" hidden></p>
     <p id="image-message" role="status" hidden></p>
@@ -15437,6 +15461,6 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
-<script src="./image-editor-v110.js"></script>
+<script src="./image-editor-v111.js"></script>
 </body>
 </html>
