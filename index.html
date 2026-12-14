@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v104-1">
+<meta name="office-lite-build" content="v105-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -111,7 +111,16 @@
   #image-settings input:disabled { opacity: .55; }
   #image-preview-scroll { flex: 1; min-height: 145px; overflow: auto; background: var(--canvas); }
   .image-preview-stage { width: max-content; min-width: 100%; min-height: 100%; display: flex; padding: 12px; box-sizing: border-box; }
-  #image-preview { display: block; flex: none; margin: auto; border-radius: 4px; box-shadow: 0 1px 10px #0002;
+  .image-preview-frame { position: relative; flex: none; margin: auto; }
+  #image-editor[data-cropping] .image-preview-frame { cursor: crosshair; touch-action: none; }
+  #image-editor[data-cropping] #image-preview { pointer-events: none; }
+  #image-crop-mark { position: absolute; border: 2px solid #fff; outline: 1px solid #174c3a;
+    box-shadow: 0 0 0 100vmax #0c2118a6; pointer-events: none; }
+  #image-editor[data-cropping] .image-preview-frame { overflow: hidden; }
+  #image-crop-options { align-items: center; gap: 5px 9px; }
+  #image-crop-options input[type="number"] { width: 62px; }
+  #image-crop-help { margin: 0; padding: 0 12px 6px; background: var(--paper); font-size: 13px; color: var(--quiet); }
+  #image-preview { display: block; border-radius: 4px; box-shadow: 0 1px 10px #0002;
     background: conic-gradient(#e4e9e6 25%, #fff 0 50%, #e4e9e6 0 75%, #fff 0) 0 0 / 20px 20px; }
   #image-empty { align-self: center; margin: auto; padding: 18px; text-align: center; color: var(--quiet); }
   #image-preview-scroll[data-dragging] { outline: 3px dashed var(--accent); outline-offset: -8px; }
@@ -492,7 +501,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.104</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.105</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -908,7 +917,7 @@
       <li><strong>Spreadsheet</strong><span>Excel workbooks and formulas</span></li>
       <li><strong>Document</strong><span>Write and format documents</span></li>
       <li><strong>PDF</strong><span>Read and annotate PDFs</span></li>
-      <li><strong>Image</strong><span>Resize and convert images</span></li>
+      <li><strong>Image</strong><span>Crop, resize, and convert images</span></li>
     </ul>
     <button id="welcome-go" class="primary" type="button" autofocus>Go to OfficeLite</button>
     <p id="welcome-timer">Opening the editor in 10 seconds…</p>
@@ -1076,7 +1085,7 @@
     <button id="pdf-discard-cut" type="button" disabled>Discard Cut</button>
     <button id="pdf-remove-text" type="button" hidden>Restore selected content</button>
     <button id="pdf-cancel-text" type="button" hidden>Deselect</button>
-    <input id="pdf-image-input" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+    <input id="pdf-image-input" type="file" accept="image/*,.svg,.avif,.bmp,.ico,.heic,.heif,.tif,.tiff" multiple hidden>
   </div>
   <div id="pdf-scroll" tabindex="0" aria-label="Scrollable PDF pages">
     <p id="pdf-empty">Create a blank PDF from the File menu or open a local PDF to read or edit.</p>
@@ -1089,9 +1098,12 @@
   <div class="image-tools" aria-label="Image file controls">
     <button id="image-open" type="button" title="Open a local image">Open Image…</button>
     <button id="image-resize" form="image-settings" class="primary" type="submit" disabled>Resize Image</button>
+    <button id="image-crop" type="button" aria-controls="image-crop-options" aria-expanded="false" disabled title="Select the area to crop">Crop</button>
+    <button id="image-copy" type="button" disabled title="Copy the image or crop selection to the clipboard">Copy Image</button>
+    <button id="image-to-pdf" type="button" disabled title="Add the image or crop selection to a PDF page">Add to PDF</button>
     <button id="image-save" type="button" disabled>Save As…</button>
     <button id="image-original" type="button" aria-pressed="false" title="Compare the resized preview with the original" hidden>View Original</button>
-    <input id="image-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif" hidden>
+    <input id="image-file-input" type="file" accept="image/*,.svg,.avif,.bmp,.ico,.heic,.heif,.tif,.tiff" hidden>
   </div>
   <form id="image-settings" class="image-options" aria-label="Image resize settings">
     <fieldset id="image-dimensions" disabled>
@@ -1122,10 +1134,22 @@
       </div>
     </fieldset>
   </form>
+  <form id="image-crop-options" class="image-options image-option-row" aria-label="Crop selection in pixels" aria-describedby="image-crop-help" hidden>
+    <label>Left <input id="image-crop-x" type="number" min="0" step="1" required></label>
+    <label>Top <input id="image-crop-y" type="number" min="0" step="1" required></label>
+    <label>Width <input id="image-crop-width" type="number" min="1" step="1" required></label>
+    <label>Height <input id="image-crop-height" type="number" min="1" step="1" required></label>
+    <button id="image-crop-apply" type="submit" class="primary">Apply Crop</button>
+    <button id="image-crop-cancel" type="button">Cancel</button>
+  </form>
+  <p id="image-crop-help" hidden>Drag on the image or enter crop coordinates in pixels.</p>
   <div id="image-preview-scroll" tabindex="0" aria-label="Image preview">
     <div class="image-preview-stage">
-      <p id="image-empty">Open or drop a PNG, JPEG, WebP, or GIF image.</p>
-      <img id="image-preview" alt="Image preview" draggable="false" hidden>
+      <p id="image-empty">Open or drop an image, such as PNG, JPEG, SVG, or WebP.</p>
+      <div id="image-preview-frame" class="image-preview-frame" hidden>
+        <img id="image-preview" alt="Image preview" draggable="false">
+        <div id="image-crop-mark" aria-hidden="true" hidden></div>
+      </div>
     </div>
   </div>
   <div id="image-info">
@@ -10251,21 +10275,58 @@ function fittedOfficeImage(image, maxWidth, maxHeight) {
   return { ...image, width: Math.max(1, Math.round(image.width * ratio)), height: Math.max(1, Math.round(image.height * ratio)) };
 }
 
-async function loadOfficeRaster(file, alt) {
+const officePictureTypes = new Map([
+  ["svg", "image/svg+xml"], ["avif", "image/avif"], ["bmp", "image/bmp"], ["ico", "image/x-icon"],
+  ["heic", "image/heic"], ["heif", "image/heif"], ["tif", "image/tiff"], ["tiff", "image/tiff"],
+]);
+
+async function bitmapOfficePicture(file) {
+  const bitmap = await createImageBitmap(file);
+  return { file, drawable: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close() };
+}
+
+async function openOfficePicture(file, allowAdditionalFormats) {
   if (file.size > imageFileLimit) throw new Error("Choose an image smaller than 20 MB.");
   const signature = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-  const type = rasterType(signature);
-  if (!type) throw new Error("Choose a PNG, JPEG, WebP, or GIF image.");
-  const bitmap = await createImageBitmap(file);
+  const extension = file.name?.split(".").pop().toLowerCase();
+  const additionalType = officePictureTypes.get(extension) ||
+    [...officePictureTypes.values()].find(type => type === file.type);
+  const type = rasterType(signature) || (allowAdditionalFormats && additionalType);
+  if (!type) throw new Error(allowAdditionalFormats ? "Choose a supported image, such as PNG, JPEG, SVG, WebP, or GIF."
+    : "Choose a PNG, JPEG, WebP, or GIF image.");
+  const typedFile = file.type === type ? file : new File([file], file.name, { type });
+  if (type !== "image/svg+xml") {
+    try {
+      return await bitmapOfficePicture(typedFile);
+    } catch {
+      if (!allowAdditionalFormats) throw new Error("Could not decode this image.");
+    }
+  }
+  // Load SVG in image mode and send only rendered pixels to the clipboard or PDF.
+  const url = URL.createObjectURL(typedFile);
+  const picture = new Image();
+  picture.src = url;
+  try {
+    await picture.decode();
+    return { file: typedFile, drawable: picture, width: picture.naturalWidth, height: picture.naturalHeight,
+      close: () => URL.revokeObjectURL(url) };
+  } catch {
+    URL.revokeObjectURL(url);
+    throw new Error("This browser could not open the image. Try PNG, JPEG, SVG, or WebP.");
+  }
+}
+
+async function loadOfficeRaster(file, alt, allowAdditionalFormats = false) {
+  const picture = await openOfficePicture(file, allowAdditionalFormats);
   try {
     const canvas = document.createElement("canvas");
-    const max = fittedOfficeImage(bitmap, 1200, 1200);
+    const max = fittedOfficeImage(picture, 1200, 1200);
     let width = max.width, height = max.height;
-    const outputType = type === "image/jpeg" ? type : "image/png";
+    const outputType = picture.file.type === "image/jpeg" ? "image/jpeg" : "image/png";
     for (;;) {
       canvas.width = width;
       canvas.height = height;
-      canvas.getContext("2d").drawImage(bitmap, 0, 0, width, height);
+      canvas.getContext("2d").drawImage(picture.drawable, 0, 0, width, height);
       const src = canvas.toDataURL(outputType, 0.86);
       const image = validatedOfficeImage({ src, width, height, alt });
       if (image) return image;
@@ -10274,7 +10335,7 @@ async function loadOfficeRaster(file, alt) {
       height = Math.max(1, Math.floor(height * .7));
     }
   } finally {
-    bitmap.close();
+    picture.close();
   }
 }
 
@@ -10836,6 +10897,7 @@ const pdfMessage = byId("pdf-message");
 const pdfEditTools = byId("pdf-edit-tools");
 const pdfImageInput = byId("pdf-image-input");
 let pdfImagePick = null;
+let pdfViewPreparation;
 let pdfImageTransformOpen = false;
 let pdfImageClipboard = null;
 let pdfAreaDrag = null;
@@ -11372,7 +11434,8 @@ function schedulePdfRenders() {
   const candidates = pdfViews.filter(view => view.near && !view.rendered && !view.rendering && !view.failed)
     .sort((first, second) => Math.abs(first.number - page) - Math.abs(second.number - page));
   while (pdfRenderCount < 2 && candidates.length) {
-    void renderPdfPage(candidates.shift());
+    const view = candidates.shift();
+    view.renderPromise = renderPdfPage(view);
   }
 }
 
@@ -11421,6 +11484,7 @@ async function renderPdfPage(view) {
     }
   } finally {
     view.rendering = false;
+    view.renderPromise = null;
     view.task = null;
     --pdfRenderCount;
     if (generation === pdfViewGeneration) refreshPdfControls();
@@ -11601,7 +11665,7 @@ function showPdfInTab(edit) {
   name.textContent = name.title = pdfSession.name;
   refreshCurrentFileName();
   setPdfEditMode(edit);
-  if (!pdfViews.length) void preparePdfViews();
+  if (!pdfViews.length) pdfViewPreparation = preparePdfViews();
 }
 
 async function openPdfTab() {
@@ -12936,7 +13000,7 @@ pdfImageInput.onchange = async () => {
     let firstError = "";
     for (const file of files) {
       try {
-        const loaded = await loadOfficeRaster(file, file.name.replace(/\.[^.]+$/, "").trim() || "Picture");
+        const loaded = await loadOfficeRaster(file, file.name.replace(/\.[^.]+$/, "").trim() || "Picture", true);
         drafts.push(await trimPdfPicture(loaded));
       } catch (error) {
         firstError ||= error.message || "Could not open this image.";
@@ -12951,6 +13015,46 @@ pdfImageInput.onchange = async () => {
     else insertPdfPictures(drafts, pick.target, files.length - drafts.length);
   });
 };
+
+async function addEditorImageToPdf(file) {
+  if (pdfBusy || fileActionBusy || pdfLoadInProgress) {
+    throw new Error("Wait for the PDF to finish loading, then try again.");
+  }
+  const image = await loadOfficeRaster(file, file.name.replace(/\.[^.]+$/, "").trim() || "Picture", true);
+  if (!document.body.hasAttribute("data-image-tab")) return false;
+  await openPdfTab();
+  if (pdfDialog.hidden) return false;
+  if (!pdfSession) await createBlankPdf();
+  if (!pdfSession || pdfDialog.hidden) return false;
+  if (!pdfSession.canAnnotate) {
+    pdfMessage.textContent = "This PDF does not allow adding images. Open an editable PDF or create a new one.";
+    return false;
+  }
+  setPdfEditMode(true);
+  const session = pdfSession;
+  await pdfViewPreparation;
+  if (pdfDialog.hidden || session !== pdfSession || !pdfEditing || pdfOriginal || pdfBusy) return false;
+  const view = pdfViews[session.page - 1];
+  if (!view) {
+    pdfMessage.textContent = "Could not prepare a PDF page for the image.";
+    return false;
+  }
+  if (!view.rendered && !view.failed) {
+    view.renderPromise ||= renderPdfPage(view);
+    await view.renderPromise;
+  }
+  if (pdfDialog.hidden || session !== pdfSession || !pdfEditing || pdfOriginal || pdfBusy || !pdfViews.includes(view)) return false;
+  if (!view.rendered) {
+    pdfMessage.textContent = "Could not render a PDF page for the image.";
+    return false;
+  }
+  const visible = visiblePdfPageTarget();
+  const target = visible?.view === view ? visible : { view, box: {
+    x: 0, y: 0, width: view.viewport.width, height: view.viewport.height,
+  } };
+  insertPdfPictures([{ image: { ...image, pdfTrimmed: true } }], target);
+  return true;
+}
 
 function pdfClipboardTableDimensions(template) {
   const units = { px: 1, pt: pointsToPixels, in: 96, cm: 96 / 2.54, mm: 96 / 25.4 };
@@ -15219,6 +15323,6 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
-<script src="./image-editor.js?v=104"></script>
+<script src="./image-editor-v105.js"></script>
 </body>
 </html>
