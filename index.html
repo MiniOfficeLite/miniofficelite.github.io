@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v106-2">
+<meta name="office-lite-build" content="v107-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -135,10 +135,27 @@
   .image-preview-stage { width: max-content; min-width: 100%; min-height: 100%; display: flex; padding: 12px; box-sizing: border-box; }
   .image-preview-frame { position: relative; flex: none; margin: auto; }
   #image-editor[data-cropping] .image-preview-frame { cursor: crosshair; touch-action: none; }
-  #image-editor[data-cropping] #image-preview { pointer-events: none; }
-  #image-crop-mark { position: absolute; border: 2px solid #fff; outline: 1px solid #174c3a;
-    box-shadow: 0 0 0 100vmax #0c2118a6; pointer-events: none; }
-  #image-editor[data-cropping] .image-preview-frame { overflow: hidden; }
+  #image-editor[data-cropping] #image-preview {
+    pointer-events: none; clip-path: var(--image-crop-clip, none); border-radius: 0; box-shadow: none; }
+  #image-crop-mark { position: absolute; pointer-events: none; }
+  #image-crop-mark button {
+    position: absolute; width: min(44px, 50%); height: min(44px, 50%); min-height: 0; padding: 0;
+    border: 0; border-radius: 0; background: transparent; pointer-events: auto; }
+  #image-crop-mark button::before {
+    content: ""; position: absolute; width: min(18px, 100%); height: min(18px, 100%); box-sizing: border-box;
+    border: 0 solid #fff; filter: drop-shadow(0 0 2px #17261e); }
+  #image-crop-mark button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #image-crop-mark button:disabled { pointer-events: none; }
+  #image-crop-mark [data-crop-corner="nw"], #image-crop-mark [data-crop-corner="nw"]::before { top: 0; left: 0; }
+  #image-crop-mark [data-crop-corner="ne"], #image-crop-mark [data-crop-corner="ne"]::before { top: 0; right: 0; }
+  #image-crop-mark [data-crop-corner="sw"], #image-crop-mark [data-crop-corner="sw"]::before { bottom: 0; left: 0; }
+  #image-crop-mark [data-crop-corner="se"], #image-crop-mark [data-crop-corner="se"]::before { bottom: 0; right: 0; }
+  #image-crop-mark :is([data-crop-corner="nw"], [data-crop-corner="se"]) { cursor: nwse-resize; }
+  #image-crop-mark :is([data-crop-corner="ne"], [data-crop-corner="sw"]) { cursor: nesw-resize; }
+  #image-crop-mark [data-crop-corner="nw"]::before { border-top-width: 3px; border-left-width: 3px; }
+  #image-crop-mark [data-crop-corner="ne"]::before { border-top-width: 3px; border-right-width: 3px; }
+  #image-crop-mark [data-crop-corner="sw"]::before { border-bottom-width: 3px; border-left-width: 3px; }
+  #image-crop-mark [data-crop-corner="se"]::before { border-bottom-width: 3px; border-right-width: 3px; }
   #image-crop-options { align-items: center; gap: 5px 9px; }
   #image-crop-options input[type="number"] { width: 62px; }
   #image-crop-help { margin: 0; padding: 0 12px 6px; background: var(--paper); font-size: 13px; color: var(--quiet); }
@@ -523,7 +540,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.106</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.107</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1198,13 +1215,18 @@
     <button id="image-crop-apply" type="submit" class="primary">Apply Crop</button>
     <button id="image-crop-cancel" type="button">Cancel</button>
   </form>
-  <p id="image-crop-help" hidden>Drag on the image or enter crop coordinates in pixels.</p>
+  <p id="image-crop-help" hidden>Drag a corner to adjust the crop, drag to draw a new box, or enter exact pixels.</p>
   <div id="image-preview-scroll" tabindex="0" aria-label="Image preview">
     <div class="image-preview-stage">
       <p id="image-empty">Open or drop an image, such as PNG, JPEG, SVG, or WebP.</p>
       <div id="image-preview-frame" class="image-preview-frame" hidden>
         <img id="image-preview" alt="Image preview" draggable="false">
-        <div id="image-crop-mark" aria-hidden="true" hidden></div>
+        <div id="image-crop-mark" role="group" aria-label="Crop corners" hidden>
+          <button type="button" data-crop-corner="nw" aria-label="Top left crop corner"></button>
+          <button type="button" data-crop-corner="ne" aria-label="Top right crop corner"></button>
+          <button type="button" data-crop-corner="sw" aria-label="Bottom left crop corner"></button>
+          <button type="button" data-crop-corner="se" aria-label="Bottom right crop corner"></button>
+        </div>
         <div id="image-sheet-slots" role="group" aria-label="Positions on the print sheet" hidden></div>
       </div>
     </div>
@@ -15392,6 +15414,6 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
-<script src="./image-editor-v106-2.js"></script>
+<script src="./image-editor-v107.js"></script>
 </body>
 </html>
