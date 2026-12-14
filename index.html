@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v113-1">
+<meta name="office-lite-build" content="v114-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -588,7 +588,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.113</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.114</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -642,7 +642,7 @@
           <button id="btn-open-xlsx" data-office-command title="Open an Excel workbook (.xlsx)">Open Excel Workbook…</button>
           <button id="btn-open-document" data-office-command hidden title="Word (.docx), WordPad (.rtf), text (.txt), or Markdown (.md)">Open Document…</button>
           <button id="btn-open-pdf" data-pdf-command type="button">Open PDF…</button>
-          <button id="file-open-image" data-image-command type="button">Open Image…</button>
+          <button id="file-open-image" data-image-command type="button" title="Replace the single image in the editor">Open Single Image…</button>
           <button id="file-save-image" data-image-command type="button" class="file-shortcut" disabled>Save Image As… <span class="shortcut" aria-hidden="true">Ctrl+S</span></button>
           <button id="btn-load" data-office-command>Open workspace</button>
           <button id="btn-save" data-office-command class="file-shortcut" title="Save the workspace in this browser">Save <span class="shortcut" aria-hidden="true">This browser · Ctrl+S</span></button>
@@ -1183,21 +1183,23 @@
 </section>
 <section id="image-editor" role="tabpanel" aria-labelledby="btn-mode-image" hidden>
   <div class="image-tools" aria-label="Image file controls">
-    <button id="image-open" type="button" title="Open a photo or image saved on this device">Open Image…</button>
+    <button id="image-open" type="button" title="Open one image or arrange several in Image Room">Open Images…</button>
+    <button id="image-room-open" type="button" aria-haspopup="dialog" aria-controls="image-room"
+      title="Arrange and print images on a blank page">Image Room</button>
     <button id="image-camera-open" type="button" aria-haspopup="dialog" aria-controls="image-camera-dialog" title="Take a photo with your device camera">Take Photo…</button>
     <button id="image-resize" form="image-settings" class="primary" type="submit" disabled>Resize Image</button>
     <button id="image-crop" type="button" aria-controls="image-crop-options" aria-expanded="false" disabled title="Select the area to crop">Crop</button>
+    <button id="image-rectangle-select" type="button" aria-haspopup="dialog" aria-controls="image-room"
+      title="Open Image Room and select a rectangular area to print">Rectangle Select</button>
     <button id="image-measure" type="button" aria-pressed="false" aria-controls="image-measure-layer"
       title="Open an image to measure its print size" disabled>Measure</button>
     <button id="image-copy" type="button" disabled title="Copy the image or crop selection to the clipboard">Copy Image</button>
     <button id="image-to-pdf" type="button" disabled title="Add the image or crop selection to a PDF page">Add to PDF</button>
     <button id="image-save" type="button" disabled>Save As…</button>
-    <button id="image-room-open" type="button" aria-haspopup="dialog" aria-controls="image-room"
-      title="Arrange and print images on a blank page">Image Room</button>
     <button id="image-print-preview" type="button" aria-haspopup="dialog" aria-controls="image-print-dialog"
       title="Preview the full page before printing" disabled>Print Preview</button>
     <button id="image-original" type="button" aria-pressed="false" title="Compare the resized preview with the original" hidden>View Original</button>
-    <input id="image-file-input" type="file" accept="image/*,.svg,.avif,.bmp,.ico,.heic,.heif,.tif,.tiff" hidden>
+    <input id="image-file-input" type="file" multiple accept="image/*,.svg,.avif,.bmp,.ico,.heic,.heif,.tif,.tiff" hidden>
   </div>
   <form id="image-settings" class="image-options" aria-label="Image resize settings">
     <fieldset id="image-photo-settings">
@@ -15542,7 +15544,7 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
-<script src="./image-editor-v113.js"></script>
-<script src="./image-room-v113.js"></script>
+<script src="./image-editor-v114.js"></script>
+<script src="./image-room-v114.js"></script>
 </body>
 </html>
