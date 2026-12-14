@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v112-1">
+<meta name="office-lite-build" content="v113-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -139,6 +139,32 @@
     width: min(100%, 480px, max(140px, calc((100dvh - var(--print-preview-chrome, 190px)) * var(--print-page-ratio))));
     aspect-ratio: var(--print-page-ratio); box-shadow: 0 0 0 1px #8d9690, 0 3px 12px #0002; }
   #image-print-picture { display: block; position: absolute; left: 50%; transform: translateX(-50%); object-fit: contain; }
+  #image-room { position: fixed; inset: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+    padding: 0; border: 0; background: var(--canvas); color: var(--ink); }
+  #image-room[open] { display: flex; flex-direction: column; }
+  #image-room .image-tools { gap: 6px; padding: 6px 10px; }
+  #image-room h2 { margin: 0 6px 0 0; font-size: 17px; white-space: nowrap; }
+  #image-room [aria-pressed="true"] { background: var(--accent); color: white; border-color: var(--accent); }
+  #image-room button, #image-room select { font-size: 16px; min-height: 36px; }
+  #image-room-controls select { max-width: min(205px, 100%); }
+  #image-room-close { margin-left: auto; }
+  #image-room-workspace { display: grid; place-items: center; flex: 1 1 0; min-height: 0; overflow: auto;
+    padding: 10px; }
+  #image-room-page { position: relative; flex: none; max-width: 100%; aspect-ratio: 1400 / 990;
+    background: white; outline: 1px solid #718278; box-shadow: 0 2px 12px #0002; }
+  #image-room-page[data-drop] { outline: 3px solid var(--accent); }
+  #image-room-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: default; }
+  #image-room[data-selecting] #image-room-canvas { cursor: crosshair; }
+  #image-room-overlay { position: absolute; pointer-events: none; border: 2px solid #0264ad;
+    box-shadow: 0 0 0 1px white; }
+  #image-room-overlay[data-area] { border-style: dashed; background: #0284cb1c; }
+  #image-room-overlay:not([data-area])::after { content: ""; position: absolute; bottom: -6px; right: -6px;
+    width: 11px; height: 11px; border: 1px solid white; background: #0264ad; border-radius: 2px; }
+  #image-room-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0;
+    color: #33443b; text-align: center; padding: 12px; pointer-events: none; font-size: 16px; }
+  #image-room-status { margin: 0; min-height: 25px; padding: 4px 10px; color: var(--quiet);
+    background: var(--paper); font-size: 14px; }
+  #image-room-status[data-error] { color: var(--danger); }
   #image-camera-dialog { width: min(520px, calc(100% - 28px)); }
   #image-camera-dialog .dialog-actions { flex-wrap: wrap; }
   #image-preview-scroll { flex: 1; min-height: 145px; overflow: auto; background: var(--canvas); }
@@ -562,7 +588,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.112</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.113</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1166,6 +1192,8 @@
     <button id="image-copy" type="button" disabled title="Copy the image or crop selection to the clipboard">Copy Image</button>
     <button id="image-to-pdf" type="button" disabled title="Add the image or crop selection to a PDF page">Add to PDF</button>
     <button id="image-save" type="button" disabled>Save As…</button>
+    <button id="image-room-open" type="button" aria-haspopup="dialog" aria-controls="image-room"
+      title="Arrange and print images on a blank page">Image Room</button>
     <button id="image-print-preview" type="button" aria-haspopup="dialog" aria-controls="image-print-dialog"
       title="Preview the full page before printing" disabled>Print Preview</button>
     <button id="image-original" type="button" aria-pressed="false" title="Compare the resized preview with the original" hidden>View Original</button>
@@ -1297,6 +1325,28 @@
     <p id="image-photo-note" hidden><span id="image-photo-note-text"></span> <a id="image-photo-guide" target="_blank" rel="noopener noreferrer" hidden>Official photo rules</a></p>
   </div>
 </section>
+<dialog id="image-room" aria-labelledby="image-room-title">
+  <div class="image-tools" id="image-room-controls">
+    <h2 id="image-room-title">Image Room</h2>
+    <button id="image-room-add" class="primary" type="button" autofocus title="Add one or more images to the page">Add Images…</button>
+    <button id="image-room-current" type="button" title="Place a copy of the image from the editor">Add Current Image</button>
+    <button id="image-room-select" type="button" aria-pressed="false" title="Draw a rectangle to choose the area to print">Rectangle Select</button>
+    <select id="image-room-images" aria-label="Active image" title="Choose an image to move, replace or remove"><option value="">Select image</option></select>
+    <button id="image-room-replace" type="button" title="Replace the active image in its current position">Replace…</button>
+    <button id="image-room-remove" type="button" title="Remove the active image from the page">Remove</button>
+    <button id="image-room-preview" type="button" aria-haspopup="dialog" aria-controls="image-print-dialog" title="Preview the full page or selected rectangle">Print Preview</button>
+    <button id="image-room-close" type="button">Close Room</button>
+    <input id="image-room-files" type="file" accept="image/*,.svg,.avif,.bmp,.ico,.heic,.heif,.tif,.tiff" multiple hidden>
+  </div>
+  <div id="image-room-workspace">
+    <div id="image-room-page">
+      <canvas id="image-room-canvas" width="1400" height="990" tabindex="0" aria-label="Image Room page" aria-describedby="image-room-status"></canvas>
+      <p id="image-room-empty">Add or drop images to start.</p>
+      <div id="image-room-overlay" hidden></div>
+    </div>
+  </div>
+  <p id="image-room-status" role="status"></p>
+</dialog>
 <dialog id="image-print-dialog" class="clipboard-dialog" aria-labelledby="image-print-title" aria-describedby="image-print-summary">
   <h2 id="image-print-title">Print Preview</h2>
   <div id="image-print-setup" class="image-option-row">
@@ -15492,6 +15542,7 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
-<script src="./image-editor-v112.js"></script>
+<script src="./image-editor-v113.js"></script>
+<script src="./image-room-v113.js"></script>
 </body>
 </html>
