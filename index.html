@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v105-1">
+<meta name="office-lite-build" content="v106-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -109,6 +109,28 @@
   .image-option-row input[type="number"] { width: 79px; min-height: 34px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
   .image-option-row input[type="checkbox"] { accent-color: var(--accent); }
   #image-settings input:disabled { opacity: .55; }
+  #image-photo-size, #image-sheet-photo { max-width: 100%; }
+  #image-sheet-controls p { margin: 0; color: var(--quiet); font-size: 13px; }
+  #image-sheet-controls { align-items: center; column-gap: 6px; }
+  @media (max-width: 520px) {
+    #image-editor[data-sheet-layout] #image-preview-scroll { min-height: clamp(214px, 65vw, 285px); }
+  }
+  #image-sheet-slots { position: absolute; display: grid; touch-action: none; }
+  #image-sheet-slots button { width: 100%; height: 100%; min-width: 0; min-height: 0;
+    padding: 0; background: transparent; border: 1px solid transparent; border-radius: 0; cursor: grab; }
+  #image-sheet-slots[data-placing] button { cursor: crosshair; }
+  #image-sheet-slots button[data-empty] { border: 1px dashed #587569; }
+  #image-sheet-slots button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+    outline: 2px solid #126347; outline-offset: -3px; background: #c8edd633; z-index: 1; }
+  #image-photo-pixels { color: var(--quiet); font-size: 13px; }
+  #image-editor[data-photo-preset] :is(#image-dimensions, #image-allow-smaller-label) { display: none; }
+  #image-settings #image-target { width: 86px; }
+  #image-photo-note { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--quiet); }
+  #image-photo-note a { color: var(--accent); }
+  #image-camera-view { display: block; width: 100%; max-height: min(50vh, 400px); aspect-ratio: 4 / 3;
+    object-fit: contain; background: var(--canvas); border-radius: 6px; }
+  #image-camera-dialog { width: min(520px, calc(100% - 28px)); }
+  #image-camera-dialog .dialog-actions { flex-wrap: wrap; }
   #image-preview-scroll { flex: 1; min-height: 145px; overflow: auto; background: var(--canvas); }
   .image-preview-stage { width: max-content; min-width: 100%; min-height: 100%; display: flex; padding: 12px; box-sizing: border-box; }
   .image-preview-frame { position: relative; flex: none; margin: auto; }
@@ -501,7 +523,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.105</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.106</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1096,7 +1118,8 @@
 </section>
 <section id="image-editor" role="tabpanel" aria-labelledby="btn-mode-image" hidden>
   <div class="image-tools" aria-label="Image file controls">
-    <button id="image-open" type="button" title="Open a local image">Open Image…</button>
+    <button id="image-open" type="button" title="Open a photo or image saved on this device">Open Image…</button>
+    <button id="image-camera-open" type="button" aria-haspopup="dialog" aria-controls="image-camera-dialog" title="Take a photo with your device camera">Take Photo…</button>
     <button id="image-resize" form="image-settings" class="primary" type="submit" disabled>Resize Image</button>
     <button id="image-crop" type="button" aria-controls="image-crop-options" aria-expanded="false" disabled title="Select the area to crop">Crop</button>
     <button id="image-copy" type="button" disabled title="Copy the image or crop selection to the clipboard">Copy Image</button>
@@ -1106,6 +1129,29 @@
     <input id="image-file-input" type="file" accept="image/*,.svg,.avif,.bmp,.ico,.heic,.heif,.tif,.tiff" hidden>
   </div>
   <form id="image-settings" class="image-options" aria-label="Image resize settings">
+    <fieldset id="image-photo-settings">
+      <legend>Photo size</legend>
+      <div class="image-option-row">
+        <select id="image-photo-size" aria-label="Passport or postcard photo size" aria-describedby="image-photo-note">
+          <option value="">Custom pixels</option>
+          <optgroup label="Passport photo">
+            <option value="india-print">India print (minors) · 35 × 45 mm</option>
+            <option value="india-upload">India embassy upload · 630 × 810 px</option>
+            <option value="us">United States print · 2 × 2 in</option>
+            <option value="uk">United Kingdom print · 35 × 45 mm</option>
+            <option value="canada">Canada print · 50 × 70 mm</option>
+            <option value="australia">Australia print · 35 × 45 mm</option>
+            <option value="japan">Japan print · 35 × 45 mm</option>
+          </optgroup>
+          <optgroup label="Postcard photo">
+            <option value="postcard-portrait">4 × 6 in · Portrait</option>
+            <option value="postcard-landscape">6 × 4 in · Landscape</option>
+          </optgroup>
+        </select>
+        <output id="image-photo-pixels" hidden></output>
+        <label id="image-photo-sheet-label" hidden><input id="image-photo-sheet" type="checkbox">4 × 6 print sheet</label>
+      </div>
+    </fieldset>
     <fieldset id="image-dimensions" disabled>
       <legend>Resolution</legend>
       <div class="image-option-row">
@@ -1130,10 +1176,20 @@
       <div class="image-option-row">
         <input id="image-target" type="number" min="0.001" step="any" placeholder="Optional" aria-label="Target maximum file size">
         <select id="image-target-unit" aria-label="Target size unit"><option value="1000">KB</option><option value="1000000">MB</option></select>
-        <label><input id="image-allow-smaller" type="checkbox" disabled>Reduce dimensions if needed</label>
+        <label id="image-allow-smaller-label"><input id="image-allow-smaller" type="checkbox" disabled>Reduce dimensions if needed</label>
       </div>
     </fieldset>
   </form>
+  <div id="image-sheet-controls" class="image-options image-option-row" aria-label="Print sheet layout" hidden>
+    <button id="image-sheet-add" type="button" title="Add photos to use on this sheet">Add Photos…</button>
+    <input id="image-sheet-files" type="file" accept="image/*,.svg,.avif,.bmp,.ico,.heic,.heif,.tif,.tiff" multiple hidden>
+    <select id="image-sheet-photo" aria-label="Photo to place" aria-describedby="image-sheet-help">
+      <option value="move">Move photos</option>
+      <option value="empty">Remove from a slot</option>
+    </select>
+    <button id="image-sheet-print" type="button" title="Print this sheet at actual size" disabled>Print Sheet</button>
+    <p id="image-sheet-help">Pick a photo, then choose a slot. Drag in Move photos mode.</p>
+  </div>
   <form id="image-crop-options" class="image-options image-option-row" aria-label="Crop selection in pixels" aria-describedby="image-crop-help" hidden>
     <label>Left <input id="image-crop-x" type="number" min="0" step="1" required></label>
     <label>Top <input id="image-crop-y" type="number" min="0" step="1" required></label>
@@ -1149,6 +1205,7 @@
       <div id="image-preview-frame" class="image-preview-frame" hidden>
         <img id="image-preview" alt="Image preview" draggable="false">
         <div id="image-crop-mark" aria-hidden="true" hidden></div>
+        <div id="image-sheet-slots" role="group" aria-label="Positions on the print sheet" hidden></div>
       </div>
     </div>
   </div>
@@ -1156,8 +1213,20 @@
     <p id="image-source-info" hidden></p>
     <p id="image-result-info" hidden></p>
     <p id="image-message" role="status" hidden></p>
+    <p id="image-photo-note" hidden><span id="image-photo-note-text"></span> <a id="image-photo-guide" target="_blank" rel="noopener noreferrer" hidden>Official photo rules</a></p>
   </div>
 </section>
+<dialog id="image-camera-dialog" class="clipboard-dialog" aria-labelledby="image-camera-title">
+  <h2 id="image-camera-title">Take a photo</h2>
+  <p id="image-camera-status" role="status"></p>
+  <video id="image-camera-view" aria-label="Camera preview" muted autoplay playsinline hidden></video>
+  <input id="image-camera-file" type="file" accept="image/*" capture="user" hidden>
+  <div class="dialog-actions">
+    <button id="image-camera-close" type="button" autofocus>Cancel</button>
+    <button id="image-camera-native" type="button" hidden>Use device camera…</button>
+    <button id="image-camera-take" type="button" class="primary" disabled>Capture Photo</button>
+  </div>
+</dialog>
 <dialog id="image-save-dialog" class="clipboard-dialog" aria-labelledby="image-save-title">
   <form id="image-save-form">
     <h2 id="image-save-title">Save Image As</h2>
@@ -15323,6 +15392,6 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
-<script src="./image-editor-v105.js"></script>
+<script src="./image-editor-v106.js"></script>
 </body>
 </html>
