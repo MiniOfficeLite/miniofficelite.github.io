@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v114-1">
+<meta name="office-lite-build" content="v115-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -140,7 +140,7 @@
     aspect-ratio: var(--print-page-ratio); box-shadow: 0 0 0 1px #8d9690, 0 3px 12px #0002; }
   #image-print-picture { display: block; position: absolute; left: 50%; transform: translateX(-50%); object-fit: contain; }
   #image-room { position: fixed; inset: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none;
-    padding: 0; border: 0; background: var(--canvas); color: var(--ink); }
+    padding: 0; border: 0; background: #fff; color: var(--ink); }
   #image-room[open] { display: flex; flex-direction: column; }
   #image-room .image-tools { gap: 6px; padding: 6px 10px; }
   #image-room h2 { margin: 0 6px 0 0; font-size: 17px; white-space: nowrap; }
@@ -151,17 +151,20 @@
   #image-room-workspace { display: grid; place-items: center; flex: 1 1 0; min-height: 0; overflow: auto;
     padding: 10px; }
   #image-room-page { position: relative; flex: none; max-width: 100%; aspect-ratio: 1400 / 990;
-    background: white; outline: 1px solid #718278; box-shadow: 0 2px 12px #0002; }
+    background: white; outline: 1px solid #a9b2ac; }
   #image-room-page[data-drop] { outline: 3px solid var(--accent); }
   #image-room-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: default; }
-  #image-room[data-selecting] #image-room-canvas { cursor: crosshair; }
+  #image-room[data-tool] #image-room-canvas { cursor: crosshair; }
   #image-room-overlay { position: absolute; pointer-events: none; border: 2px solid #0264ad;
     box-shadow: 0 0 0 1px white; }
   #image-room-overlay[data-area] { border-style: dashed; background: #0284cb1c; }
-  #image-room-overlay:not([data-area])::after { content: ""; position: absolute; bottom: -6px; right: -6px;
+  #image-room-overlay[data-frozen] { border-style: solid; border-color: #238454; background: #2384541a; }
+  #image-room-distance { position: absolute; transform: translate(-50%,-125%); pointer-events: none;
+    background: #174d3e; color: #fff; border: 1px solid white; border-radius: 5px;
+    white-space: nowrap; padding: 4px 7px; font-size: 13px; font-weight: 700; }
+  #image-room-distance[data-below] { transform: translate(-50%,25%); }
+  #image-room-overlay:not([data-area], [data-locked])::after { content: ""; position: absolute; bottom: -6px; right: -6px;
     width: 11px; height: 11px; border: 1px solid white; background: #0264ad; border-radius: 2px; }
-  #image-room-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0;
-    color: #33443b; text-align: center; padding: 12px; pointer-events: none; font-size: 16px; }
   #image-room-status { margin: 0; min-height: 25px; padding: 4px 10px; color: var(--quiet);
     background: var(--paper); font-size: 14px; }
   #image-room-status[data-error] { color: var(--danger); }
@@ -588,7 +591,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.114</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.115</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1189,6 +1192,8 @@
     <button id="image-camera-open" type="button" aria-haspopup="dialog" aria-controls="image-camera-dialog" title="Take a photo with your device camera">Take Photo…</button>
     <button id="image-resize" form="image-settings" class="primary" type="submit" disabled>Resize Image</button>
     <button id="image-crop" type="button" aria-controls="image-crop-options" aria-expanded="false" disabled title="Select the area to crop">Crop</button>
+    <button id="image-dotted-slicer" type="button" aria-haspopup="dialog" aria-controls="image-room"
+      title="Open Image Room and outline an area to copy">Dotted Slicer</button>
     <button id="image-rectangle-select" type="button" aria-haspopup="dialog" aria-controls="image-room"
       title="Open Image Room and select a rectangular area to print">Rectangle Select</button>
     <button id="image-measure" type="button" aria-pressed="false" aria-controls="image-measure-layer"
@@ -1332,7 +1337,15 @@
     <h2 id="image-room-title">Image Room</h2>
     <button id="image-room-add" class="primary" type="button" autofocus title="Add one or more images to the page">Add Images…</button>
     <button id="image-room-current" type="button" title="Place a copy of the image from the editor">Add Current Image</button>
+    <button id="image-room-measure" type="button" aria-pressed="false" title="Measure the print distance in millimetres">Measure</button>
+    <button id="image-room-slice" type="button" aria-pressed="false" title="Outline an area with dots to copy it">Dotted Slicer</button>
+    <button id="image-room-slice-finish" type="button" hidden>Finish Slice</button>
+    <button id="image-room-slice-copy" type="button" hidden>Copy Slice</button>
+    <button id="image-room-slice-apply" class="primary" type="button" hidden>Apply Slice</button>
+    <button id="image-room-slice-place" type="button" aria-pressed="false" title="Click where you want another copy of the slice" hidden>Place Copy</button>
     <button id="image-room-select" type="button" aria-pressed="false" title="Draw a rectangle to choose the area to print">Rectangle Select</button>
+    <button id="image-room-apply" class="primary" type="button" hidden>Apply Rectangle</button>
+    <button id="image-room-clear" type="button" hidden>Clear Rectangle</button>
     <select id="image-room-images" aria-label="Active image" title="Choose an image to move, replace or remove"><option value="">Select image</option></select>
     <button id="image-room-replace" type="button" title="Replace the active image in its current position">Replace…</button>
     <button id="image-room-remove" type="button" title="Remove the active image from the page">Remove</button>
@@ -1343,8 +1356,8 @@
   <div id="image-room-workspace">
     <div id="image-room-page">
       <canvas id="image-room-canvas" width="1400" height="990" tabindex="0" aria-label="Image Room page" aria-describedby="image-room-status"></canvas>
-      <p id="image-room-empty">Add or drop images to start.</p>
       <div id="image-room-overlay" hidden></div>
+      <output id="image-room-distance" aria-hidden="true" hidden></output>
     </div>
   </div>
   <p id="image-room-status" role="status"></p>
@@ -15544,7 +15557,7 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
-<script src="./image-editor-v114.js"></script>
-<script src="./image-room-v114.js"></script>
+<script src="./image-editor-v115.js"></script>
+<script src="./image-room-v115.js"></script>
 </body>
 </html>
