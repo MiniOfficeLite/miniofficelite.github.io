@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v103-1">
+<meta name="office-lite-build" content="v104-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -94,8 +94,36 @@
   #pdf-dialog { display: flex; flex: 1; min-height: 0; min-width: 0; }
   #pdf-dialog[data-fullscreen] { position: fixed; inset: 0; z-index: 30; }
   #pdf-empty { display: grid; place-items: center; min-height: 100%; margin: 0; color: var(--quiet); text-align: center; }
-  body[data-pdf-tab] :is(.file-shortcuts, #save-state, #btn-edit, #markdown-menu, #btn-xls, #btn-word, [data-office-command]),
-  body:not([data-pdf-tab]) [data-pdf-command] { display: none !important; }
+  body:is([data-pdf-tab], [data-image-tab]) :is(.file-shortcuts, #save-state, #btn-edit, #markdown-menu, #btn-xls, #btn-word, [data-office-command]),
+  body:not([data-pdf-tab]) [data-pdf-command],
+  body:not([data-image-tab]) [data-image-command] { display: none !important; }
+  #btn-mode-image { --tool-background: #faebd2; --tool-ink: #683a10; }
+  :root[data-theme="dark"] #btn-mode-image { --tool-background: #59401e; --tool-ink: #ffe3ba; }
+  #image-editor { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: auto; }
+  .image-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--paper); }
+  .image-options { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; padding: 8px 12px; background: var(--paper); border-bottom: 1px solid var(--line); }
+  .image-options fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+  .image-options legend { padding: 0; margin-bottom: 4px; color: var(--quiet); font-size: 12px; font-weight: 650; }
+  .image-option-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; }
+  .image-option-row label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+  .image-option-row input[type="number"] { width: 79px; min-height: 34px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
+  .image-option-row input[type="checkbox"] { accent-color: var(--accent); }
+  #image-settings input:disabled { opacity: .55; }
+  #image-preview-scroll { flex: 1; min-height: 145px; overflow: auto; background: var(--canvas); }
+  .image-preview-stage { width: max-content; min-width: 100%; min-height: 100%; display: flex; padding: 12px; box-sizing: border-box; }
+  #image-preview { display: block; flex: none; margin: auto; border-radius: 4px; box-shadow: 0 1px 10px #0002;
+    background: conic-gradient(#e4e9e6 25%, #fff 0 50%, #e4e9e6 0 75%, #fff 0) 0 0 / 20px 20px; }
+  #image-empty { align-self: center; margin: auto; padding: 18px; text-align: center; color: var(--quiet); }
+  #image-preview-scroll[data-dragging] { outline: 3px dashed var(--accent); outline-offset: -8px; }
+  #image-info { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center; padding: 7px 12px; border-top: 1px solid var(--line); background: var(--paper); font-size: 13px; }
+  #image-info p { margin: 0; color: var(--quiet); }
+  #image-info #image-result-info { color: var(--accent); font-weight: 650; }
+  #image-info #image-message[data-error] { color: var(--danger); }
+  @media (max-width: 520px) {
+    .image-tools, .image-options { padding: 7px 9px; }
+    .image-options { gap: 7px 12px; }
+    .image-option-row :is(input, select) { min-height: 36px; }
+  }
   #pdf-reader { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--paper); }
   #pdf-reader:fullscreen { width: 100%; height: 100%; color: var(--ink); }
   .pdf-toolbar, .pdf-text-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
@@ -211,7 +239,7 @@
   #welcome-go { padding-inline: 24px; }
   #welcome-share-link { width: 100%; text-align: center; }
   .welcome-card [hidden] { display: none; }
-  .welcome-offerings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+  .welcome-offerings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
     width: 100%; margin: 0; padding: 0; list-style: none; }
   .welcome-offerings li { border-top: 1px solid var(--line); padding-top: 7px; }
   .welcome-offerings strong, .welcome-offerings span { display: block; }
@@ -332,14 +360,14 @@
   #mail-preview-share { margin-top: 8px; }
   #mail-open-draft { display: inline-flex; align-items: center; padding-inline: 9px; color: var(--accent); }
   .status-bar #status-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  body[data-pdf-tab] :is(#status-msg, #selection-stats) { display: none; }
+  body:is([data-pdf-tab], [data-image-tab]) :is(#status-msg, #selection-stats) { display: none; }
   @media (max-width: 648px) {
     .workbook-bar { flex-wrap: wrap; column-gap: 6px; row-gap: 2px; padding-inline: 8px; }
     .workbook-protection:empty { display: none; }
     .workbook-tabs { min-width: 7em; }
   }
   .workbook-protection { color: var(--quiet); white-space: nowrap; font-size: 12px; }
-  body[data-pdf-tab] .workbook-bar { display: none; }
+  body:is([data-pdf-tab], [data-image-tab]) .workbook-bar { display: none; }
   #grid { table-layout: fixed; border-collapse: collapse; }
   #grid th, #grid td { padding: 0; border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); overflow: hidden; white-space: nowrap; font-size: 13px; }
   #grid th { position: sticky; z-index: 3; color: var(--quiet); background: var(--header); font-weight: 640; text-align: center; }
@@ -464,7 +492,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.103</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.104</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -480,6 +508,7 @@
       <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap" title="Open the spreadsheet editor">Spreadsheet</button>
       <button id="btn-mode-word" role="tab" aria-selected="false" aria-controls="word-wrap" title="Open the document editor" tabindex="-1">Document</button>
       <button id="btn-mode-pdf" role="tab" aria-selected="false" aria-controls="pdf-dialog" title="Open the PDF reader and editor" tabindex="-1">PDF</button>
+      <button id="btn-mode-image" role="tab" aria-selected="false" aria-controls="image-editor" title="Open the image editor" tabindex="-1" disabled>Image</button>
     </div>
     <div class="file-shortcuts" role="group" aria-label="File shortcuts">
       <button id="quick-pdf" type="button" title="Export the active editor as PDF">Export PDF</button>
@@ -517,6 +546,8 @@
           <button id="btn-open-xlsx" data-office-command title="Open an Excel workbook (.xlsx)">Open Excel Workbook…</button>
           <button id="btn-open-document" data-office-command hidden title="Word (.docx), WordPad (.rtf), text (.txt), or Markdown (.md)">Open Document…</button>
           <button id="btn-open-pdf" data-pdf-command type="button">Open PDF…</button>
+          <button id="file-open-image" data-image-command type="button">Open Image…</button>
+          <button id="file-save-image" data-image-command type="button" class="file-shortcut" disabled>Save Image As… <span class="shortcut" aria-hidden="true">Ctrl+S</span></button>
           <button id="btn-load" data-office-command>Open workspace</button>
           <button id="btn-save" data-office-command class="file-shortcut" title="Save the workspace in this browser">Save <span class="shortcut" aria-hidden="true">This browser · Ctrl+S</span></button>
           <button id="file-save-pdf" data-pdf-command type="button" class="file-shortcut" title="Save the PDF and its edits in this browser" disabled>Save PDF <span class="shortcut" aria-hidden="true">This browser · Ctrl+S</span></button>
@@ -877,6 +908,7 @@
       <li><strong>Spreadsheet</strong><span>Excel workbooks and formulas</span></li>
       <li><strong>Document</strong><span>Write and format documents</span></li>
       <li><strong>PDF</strong><span>Read and annotate PDFs</span></li>
+      <li><strong>Image</strong><span>Resize and convert images</span></li>
     </ul>
     <button id="welcome-go" class="primary" type="button" autofocus>Go to OfficeLite</button>
     <p id="welcome-timer">Opening the editor in 10 seconds…</p>
@@ -1053,6 +1085,75 @@
   <p id="pdf-message" role="status"></p>
  </div>
 </section>
+<section id="image-editor" role="tabpanel" aria-labelledby="btn-mode-image" hidden>
+  <div class="image-tools" aria-label="Image file controls">
+    <button id="image-open" type="button" title="Open a local image">Open Image…</button>
+    <button id="image-resize" form="image-settings" class="primary" type="submit" disabled>Resize Image</button>
+    <button id="image-save" type="button" disabled>Save As…</button>
+    <button id="image-original" type="button" aria-pressed="false" title="Compare the resized preview with the original" hidden>View Original</button>
+    <input id="image-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif" hidden>
+  </div>
+  <form id="image-settings" class="image-options" aria-label="Image resize settings">
+    <fieldset id="image-dimensions" disabled>
+      <legend>Resolution</legend>
+      <div class="image-option-row">
+        <label>Width <input id="image-width" type="number" min="1" max="8192" step="1" required aria-label="Width in pixels"> px</label>
+        <label>Height <input id="image-height" type="number" min="1" max="8192" step="1" required aria-label="Height in pixels"> px</label>
+        <label><input id="image-lock-ratio" type="checkbox" checked>Keep proportions</label>
+      </div>
+    </fieldset>
+    <fieldset id="image-format-settings" disabled>
+      <legend>Format</legend>
+      <div class="image-option-row">
+        <select id="image-format" aria-label="Output image format">
+          <option value="image/png">PNG</option><option value="image/jpeg">JPEG</option><option value="image/webp">WebP</option>
+        </select>
+        <select id="image-depth" aria-label="PNG color depth" title="Set the PNG color depth">
+          <option value="32">32-bit RGBA</option><option value="24">24-bit RGB</option><option value="8">8-bit indexed</option>
+        </select>
+      </div>
+    </fieldset>
+    <fieldset id="image-limit-settings" disabled>
+      <legend>Target maximum size</legend>
+      <div class="image-option-row">
+        <input id="image-target" type="number" min="0.001" step="any" placeholder="Optional" aria-label="Target maximum file size">
+        <select id="image-target-unit" aria-label="Target size unit"><option value="1000">KB</option><option value="1000000">MB</option></select>
+        <label><input id="image-allow-smaller" type="checkbox" disabled>Reduce dimensions if needed</label>
+      </div>
+    </fieldset>
+  </form>
+  <div id="image-preview-scroll" tabindex="0" aria-label="Image preview">
+    <div class="image-preview-stage">
+      <p id="image-empty">Open or drop a PNG, JPEG, WebP, or GIF image.</p>
+      <img id="image-preview" alt="Image preview" draggable="false" hidden>
+    </div>
+  </div>
+  <div id="image-info">
+    <p id="image-source-info" hidden></p>
+    <p id="image-result-info" hidden></p>
+    <p id="image-message" role="status" hidden></p>
+  </div>
+</section>
+<dialog id="image-save-dialog" class="clipboard-dialog" aria-labelledby="image-save-title">
+  <form id="image-save-form">
+    <h2 id="image-save-title">Save Image As</h2>
+    <label class="save-as-label" for="image-save-name">File name</label>
+    <input id="image-save-name" class="save-as-input" type="text" maxlength="125" required>
+    <div data-save-destination>
+      <label class="save-as-label" for="image-save-location">Save location</label>
+      <select class="save-as-input" id="image-save-location" aria-describedby="image-save-location-note">
+        <option value="file">Choose a folder</option>
+        <option value="download">Browser downloads</option>
+      </select>
+      <p id="image-save-location-note" class="save-location-note"></p>
+    </div>
+    <p id="image-save-error" class="save-as-error" role="status" hidden></p>
+    <div class="dialog-actions">
+      <button id="image-save-cancel" type="button">Cancel</button>
+      <button type="submit" class="primary">Download</button>
+    </div>
+  </form>
+</dialog>
 <footer class="status-bar">
   <span id="status-msg" role="status">Hold Ctrl while clicking cells or headers to add to a selection.</span>
   <span id="selection-stats"></span>
@@ -2223,9 +2324,9 @@ function setStatus(message) {
 
 function refreshCurrentFileName() {
   const inPdf = document.body.hasAttribute("data-pdf-tab");
-  const name = inPdf
-    ? pdfSession?.downloadName || (!pdfSession?.isNew && pdfSession?.name) || "New PDF"
-    : editorFileNames[currentMode] || defaultEditorFileNames[currentMode];
+  const name = document.body.hasAttribute("data-image-tab") ? officeImage.fileName()
+    : inPdf ? pdfSession?.downloadName || (!pdfSession?.isNew && pdfSession?.name) || "New PDF"
+      : editorFileNames[currentMode] || defaultEditorFileNames[currentMode];
   const label = byId("current-file-name");
   if (label.textContent === name) return;
   clearHoverHelp();
@@ -2234,6 +2335,7 @@ function refreshCurrentFileName() {
 
 function switchMode(mode, persist = true) {
   if (document.body.hasAttribute("data-pdf-tab")) leavePdfTab();
+  if (document.body.hasAttribute("data-image-tab")) officeImage.leave();
   if (mode !== "excel" && sheetSizeDialog.open) closeSheetSize(false);
   currentMode = mode;
   refreshCurrentFileName();
@@ -2292,10 +2394,10 @@ function restorePdfTabPreference() {
   }
 }
 
-const officeTabs = ["excel", "word", "pdf"];
+const officeTabs = ["excel", "word", "pdf", "image"];
 for (const [index, mode] of officeTabs.entries()) {
   const button = byId("btn-mode-" + mode);
-  const openTab = choice => choice === "pdf" ? openPdfTab() : switchMode(choice);
+  const openTab = choice => choice === "pdf" ? openPdfTab() : choice === "image" ? officeImage.openTab() : switchMode(choice);
   button.onclick = () => openTab(mode);
   button.onkeydown = event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -3386,7 +3488,7 @@ byId("btn-sheet-undo").onclick = () => stepSheetHistory();
 byId("btn-sheet-redo").onclick = () => stepSheetHistory(true);
 
 document.addEventListener("keydown", event => {
-  if (event.defaultPrevented || event.isComposing || currentMode !== "excel" || document.body.hasAttribute("data-pdf-tab")) return;
+  if (event.defaultPrevented || event.isComposing || currentMode !== "excel" || document.body.matches("[data-pdf-tab], [data-image-tab]")) return;
   if (event.key === "Escape" && !document.querySelector(".color-palette:popover-open") &&
       !event.target.closest?.("textarea,select,dialog,[contenteditable],input:not(#fx-input)")) {
     if (!hasSheetSelection && !sheetClipboard) return;
@@ -7427,7 +7529,8 @@ let fileActionBusy = false;
 function cleanOfficeFilename(value, extension) {
   if (typeof value !== "string") return "";
   const suffix = extension === ".pdf" ? /\.pdf$/i : /\.(json|xlsx|docx|md)$/i;
-  const stem = value.trim().replace(suffix, "").trim();
+  const imageExtension = [".png", ".jpg", ".webp"].includes(extension);
+  const stem = value.trim().replace(imageExtension ? /\.(png|jpe?g|webp)$/i : suffix, "").trim();
   if (!stem || stem.length > 120 || /[<>:"/\\|?*\u0000-\u001f]|[.]$/.test(stem)
       || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) return "";
   const typedExtension = value.trim().slice(-extension.length);
@@ -7685,7 +7788,8 @@ byId("save-as-form").addEventListener("submit", async event => {
 document.addEventListener("keydown", event => {
   if (event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
   event.preventDefault();
-  if (!event.shiftKey) showLocalSaveDialog();
+  if (document.body.hasAttribute("data-image-tab")) officeImage.saveAs();
+  else if (!event.shiftKey) showLocalSaveDialog();
   else if (document.body.hasAttribute("data-pdf-tab")) showPdfSaveAs();
   else showSaveAsDialog();
 });
@@ -10561,7 +10665,8 @@ const printFileButton = byId("btn-print-file");
 function updatePrintControl() {
   const pdf = document.body.hasAttribute("data-pdf-tab");
   printFileButton.disabled = typeof window.print !== "function" || Boolean(fileActionBusy || activePrintFrame ||
-    pdf && (pdfBusy || pdfLoadInProgress || !pdfSession?.canPrint));
+    pdf && (pdfBusy || pdfLoadInProgress || !pdfSession?.canPrint) ||
+    document.body.hasAttribute("data-image-tab") && !officeImage.currentFile());
   printFileButton.title = pdf && pdfSession && !pdfSession.canPrint
     ? "This PDF’s permissions restrict printing." : "Open the browser print dialog to select a printer.";
   byId("quick-print").disabled = printFileButton.disabled;
@@ -10660,18 +10765,24 @@ function refreshOfficeZoom() {
   const slider = byId("office-zoom");
   const reset = byId("office-zoom-reset");
   const pdf = document.body.hasAttribute("data-pdf-tab");
-  const modeZoom = pdf ? pdfSession?.zoom : viewZoom[currentMode] / 100;
+  const image = document.body.hasAttribute("data-image-tab");
+  const modeZoom = image ? officeImage.percent() / 100 : pdf ? pdfSession?.zoom : viewZoom[currentMode] / 100;
   const fit = modeZoom === "fit";
   const percent = fit || modeZoom == null ? 100 : validViewZoom(Number(modeZoom) * 100);
   const label = fit ? "Fit width" : percent + "%";
   slider.value = sliderPosition(percent);
   slider.setAttribute("aria-valuetext", label);
-  slider.disabled = reset.disabled = pdf && (fileActionBusy || pdfBusy || pdfLoadInProgress || !pdfViews.length);
+  slider.disabled = reset.disabled = image ? !officeImage.currentFile()
+    : pdf && (fileActionBusy || pdfBusy || pdfLoadInProgress || !pdfViews.length);
   reset.textContent = label;
-  if (!pdf) (currentMode === "excel" ? grid : docPage).style.zoom = String(percent / 100);
+  if (!pdf && !image) (currentMode === "excel" ? grid : docPage).style.zoom = String(percent / 100);
 }
 
 function setOfficeZoom(percent) {
+  if (document.body.hasAttribute("data-image-tab")) {
+    officeImage.setZoom(percent);
+    return;
+  }
   if (document.body.hasAttribute("data-pdf-tab")) {
     changePdfZoom(String(percent / 100));
     return;
@@ -10690,16 +10801,17 @@ byId("office-zoom").oninput = event => {
   setOfficeZoom(position <= 50 ? 25 + Math.round(position * 1.5) : 100 + (position - 50) * 4);
 };
 byId("office-zoom").onchange = () => {
-  if (!document.body.hasAttribute("data-pdf-tab")) saveLocal();
+  if (!document.body.matches("[data-pdf-tab], [data-image-tab]")) saveLocal();
 };
 byId("office-zoom-reset").onclick = () => {
   setOfficeZoom(100);
-  if (!document.body.hasAttribute("data-pdf-tab")) saveLocal();
+  if (!document.body.matches("[data-pdf-tab], [data-image-tab]")) saveLocal();
 };
 
 function printActiveFile() {
   if (printFileButton.disabled || document.querySelector("dialog[open]")) return;
-  if (document.body.hasAttribute("data-pdf-tab")) void printActivePdf();
+  if (document.body.hasAttribute("data-image-tab")) void officeImage.print();
+  else if (document.body.hasAttribute("data-pdf-tab")) void printActivePdf();
   else void printOfficeEditor();
 }
 
@@ -11446,6 +11558,7 @@ function setPdfEditMode(edit) {
 
 function activatePdfTab() {
   if (!pdfDialog.hidden) return;
+  if (document.body.hasAttribute("data-image-tab")) officeImage.leave();
   commitOpenCell();
   if (sheetSizeDialog.open) closeSheetSize(false);
   if (!editMenu.hidden) closeEditMenu();
@@ -14353,6 +14466,7 @@ async function mailWorkbookImages(models) {
 }
 
 async function makeMailAttachment(source, scope, image) {
+  if (source.mode === "image") return source.file;
   const selected = scope === "selection";
   if (source.mode === "pdf") return mailPdfAttachment(source, selected, image);
   if (source.mode === "word") {
@@ -14406,6 +14520,8 @@ function refreshMailOptions() {
   const selected = mailScope.value === "selection";
   const image = mailFormat.value === "image";
   const pdf = mailSource.mode === "pdf";
+  const imageEditor = mailSource.mode === "image";
+  byId("mail-format-field").hidden = imageEditor;
   const workbookImages = mailSource.mode === "excel" && mailSource.sheets.length > 1;
   const worksheet = mailScope.querySelector('[value="worksheet"]');
   worksheet.hidden = worksheet.disabled = !image || !workbookImages;
@@ -14414,8 +14530,9 @@ function refreshMailOptions() {
     pdf ? "PDF file" : mailSource.mode === "word" ? "Word (.docx)" : "Excel (.xlsx)";
   mailFormat.querySelector('[value="image"]').textContent =
     (!selected && pdf && mailSource.session?.doc.numPages > 1) || (workbookImages && mailScope.value === "current") ? "PNG images (ZIP)" : "PNG image";
-  mailPrepare.disabled = pdf && (!mailSource.session || (image && !mailSource.session.canCopy));
-  if (pdf && !mailSource.session) mailStatus.textContent = "Open a PDF to prepare an attachment.";
+  mailPrepare.disabled = imageEditor ? !mailSource.file : pdf && (!mailSource.session || (image && !mailSource.session.canCopy));
+  if (imageEditor && !mailSource.file) mailStatus.textContent = "Open an image to prepare an attachment.";
+  else if (pdf && !mailSource.session) mailStatus.textContent = "Open a PDF to prepare an attachment.";
   else if (mailPrepare.disabled) mailStatus.textContent = "This PDF’s permissions restrict copying. Choose the PDF file.";
   else if (selected && mailSource.mode === "excel" && !image) mailStatus.textContent = "The Excel selection includes its displayed results and formatting.";
   else if (selected && pdf && !image) mailStatus.textContent = "The PDF will contain a snapshot of the selected area.";
@@ -14428,7 +14545,9 @@ mailButton.addEventListener("click", () => {
   const pdf = !pdfDialog.hidden;
   if (pdf && (pdfBusy || pdfLoadInProgress || !finishPdfInlineEntry(true))) return;
   commitOpenCell();
-  if (pdf) {
+  if (document.body.hasAttribute("data-image-tab")) {
+    mailSource = { mode: "image", file: officeImage.currentFile() };
+  } else if (pdf) {
     mailSource = { mode: "pdf", session: pdfSession, original: pdfOriginal, region: pdfSession && mailPdfRegion() };
   } else if (currentMode === "word") {
     const { range, docTable } = captureEditTarget();
@@ -14487,7 +14606,8 @@ mailPrepare.addEventListener("click", async () => {
     mailPreviewOpen.hidden = saved ? file.type !== "image/png" : mailSource.mode === "pdf" && !mailSource.session.canCopy;
     let nextStep = "Select Share file and choose a mail app.";
     if (mailShare.hidden) {
-      nextStep = typeof navigator.share === "function" && file.type !== "image/png" && !mailPreviewOpen.hidden
+      nextStep = typeof navigator.share === "function" && file.type !== "image/png" &&
+        mailSource.mode !== "image" && !mailPreviewOpen.hidden
         ? "Open in OfficeLite to try sharing a PNG preview."
         : "This browser has no direct share option for this attachment.";
     }
@@ -14903,6 +15023,7 @@ restorePdfTabPreference();
   function hasOpenWork() {
     return cellEditor || formulaBarDraft || document.activeElement?.isContentEditable ||
       fileActionBusy || pdfSession || pdfLoadInProgress || activePrintFrame ||
+      (typeof officeImage !== "undefined" && officeImage.currentFile()) ||
       document.querySelector("dialog[open]:not(#app-update-dialog):not(#welcome-page)");
   }
 
@@ -15098,5 +15219,6 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
+<script src="./image-editor.js?v=104"></script>
 </body>
 </html>
