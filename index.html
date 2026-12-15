@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v121-1">
+<meta name="office-lite-build" content="v122-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -591,7 +591,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.121</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.122</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1245,7 +1245,7 @@
         <label hidden title="White cutting clearance on each side">White border
           <select id="image-photo-border"></select>
         </label>
-        <label id="image-photo-sheet-label" hidden><input id="image-photo-sheet" type="checkbox">Print sheet</label>
+        <label id="image-photo-sheet-label"><input id="image-photo-sheet" type="checkbox">Print sheet</label>
       </div>
     </fieldset>
     <fieldset id="image-dimensions" disabled>
@@ -1281,8 +1281,36 @@
       <select id="image-sheet-paper">
         <option value="postcard">4 × 6 in</option>
         <option value="a4">A4</option>
+        <option value="custom">Custom size (inches)</option>
       </select>
     </label>
+    <div id="image-custom-sheet" class="image-option-row" hidden>
+      <label>Layout
+        <select id="image-sheet-layout">
+          <option value="repeat">Repeat photos</option>
+          <option value="single">One large photo</option>
+        </select>
+      </label>
+      <label>Width (in) <input id="image-sheet-width" type="number" min="1" max="120" step="any" value="12" required></label>
+      <label>Height (in) <input id="image-sheet-height" type="number" min="1" max="120" step="any" value="18" required></label>
+      <label>Aspect ratio
+        <select id="image-sheet-ratio" title="Width to height">
+          <option value="">Free</option><option value="1:1">1:1</option>
+          <option value="2:3">2:3</option><option value="3:2">3:2</option>
+          <option value="3:4">3:4</option><option value="4:3">4:3</option>
+          <option value="4:5">4:5</option><option value="5:4">5:4</option>
+          <option value="5:7">5:7</option><option value="7:5">7:5</option>
+          <option value="9:16">9:16</option><option value="16:9">16:9</option>
+        </select>
+      </label>
+      <label>Print resolution
+        <select id="image-sheet-resolution">
+          <option value="72">72 ppi</option><option value="150">150 ppi</option>
+          <option value="200">200 ppi</option><option value="240">240 ppi</option>
+          <option value="300" selected>300 ppi</option><option value="600">600 ppi</option>
+        </select>
+      </label>
+    </div>
     <label>Cutting gap
       <select id="image-sheet-gap">
         <option value="0">0 mm</option>
@@ -15609,7 +15637,7 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
-<script src="./image-editor-v121.js"></script>
+<script src="./image-editor-v122.js"></script>
 <script src="./image-room-v115.js"></script>
 </body>
 </html>
