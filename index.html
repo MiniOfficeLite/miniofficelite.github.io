@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v122-1">
+<meta name="office-lite-build" content="v123-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -165,6 +165,10 @@
   #image-room-distance[data-below] { transform: translate(-50%,25%); }
   #image-room-overlay:not([data-area], [data-locked])::after { content: ""; position: absolute; bottom: -6px; right: -6px;
     width: 11px; height: 11px; border: 1px solid white; background: #0264ad; border-radius: 2px; }
+  #image-room-selection-menu { position: fixed; z-index: 2; display: grid; gap: 4px;
+    min-width: 132px; max-width: calc(100% - 16px); padding: 5px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--paper); box-shadow: 0 3px 14px #0003; }
+  #image-room-selection-menu button { text-align: left; white-space: nowrap; }
   #image-room-status { margin: 0; min-height: 25px; padding: 4px 10px; color: var(--quiet);
     background: var(--paper); font-size: 14px; }
   #image-room-status[data-error] { color: var(--danger); }
@@ -591,7 +595,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.122</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.123</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1379,11 +1383,13 @@
     <button id="image-room-slice-finish" type="button" hidden>Finish Slice</button>
     <button id="image-room-slice-copy" type="button" hidden>Copy Slice</button>
     <button id="image-room-slice-apply" class="primary" type="button" hidden>Apply Slice</button>
-    <button id="image-room-slice-place" type="button" aria-pressed="false" title="Click where you want another copy of the slice" hidden>Place Copy</button>
-    <button id="image-room-select" type="button" aria-pressed="false" title="Draw a rectangle to choose the area to print">Rectangle Select</button>
+    <button id="image-room-slice-place" type="button" aria-pressed="false" title="Click or drag where you want another copy" hidden>Place Copy</button>
+    <button id="image-room-select" type="button" aria-pressed="false" title="Draw a rectangle to copy or choose what to print">Rectangle Select</button>
     <button id="image-room-apply" class="primary" type="button" hidden>Apply Rectangle</button>
     <button id="image-room-clear" type="button" hidden>Clear Rectangle</button>
     <select id="image-room-images" aria-label="Active image" title="Choose an image to move, replace or remove"><option value="">Select image</option></select>
+    <button id="image-room-selection-actions" type="button" aria-controls="image-room-selection-menu"
+      aria-expanded="false" hidden>Selection actions…</button>
     <button id="image-room-replace" type="button" title="Replace the active image in its current position">Replace…</button>
     <button id="image-room-remove" type="button" title="Remove the active image from the page">Remove</button>
     <button id="image-room-preview" type="button" aria-haspopup="dialog" aria-controls="image-print-dialog" title="Preview the full page or selected rectangle">Print Preview</button>
@@ -1396,6 +1402,12 @@
       <div id="image-room-overlay" hidden></div>
       <output id="image-room-distance" aria-hidden="true" hidden></output>
     </div>
+  </div>
+  <div id="image-room-selection-menu" role="group" aria-label="Selection actions" hidden>
+    <button type="button" data-selection-action="copy">Copy Selection</button>
+    <button type="button" data-selection-action="move">Move</button>
+    <button type="button" data-selection-action="place">Place Here</button>
+    <button type="button" data-selection-action="delete">Delete</button>
   </div>
   <p id="image-room-status" role="status"></p>
 </dialog>
@@ -15638,6 +15650,6 @@ restorePdfTabPreference();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
 <script src="./image-editor-v122.js"></script>
-<script src="./image-room-v115.js"></script>
+<script src="./image-room-v123.js"></script>
 </body>
 </html>
