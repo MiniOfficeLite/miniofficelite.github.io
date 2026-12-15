@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v116-1">
+<meta name="office-lite-build" content="v117-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -591,7 +591,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.116</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.117</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1187,6 +1187,7 @@
 <section id="image-editor" role="tabpanel" aria-labelledby="btn-mode-image" hidden>
   <div class="image-tools" aria-label="Image file controls">
     <button id="image-open" type="button" title="Open one image or arrange several in Image Room">Open Images…</button>
+    <button id="image-clear-screen" type="button" title="Clear the current image and start fresh" disabled>Clear Screen</button>
     <button id="image-room-open" type="button" aria-haspopup="dialog" aria-controls="image-room"
       title="Arrange and print images on a blank page">Image Room</button>
     <button id="image-camera-open" type="button" aria-haspopup="dialog" aria-controls="image-camera-dialog" title="Take a photo with your device camera">Take Photo…</button>
@@ -15557,7 +15558,7 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
-<script src="./image-editor-v116.js"></script>
+<script src="./image-editor-v117.js"></script>
 <script src="./image-room-v115.js"></script>
 </body>
 </html>
