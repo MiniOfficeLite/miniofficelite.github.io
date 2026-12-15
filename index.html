@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v123-1">
+<meta name="office-lite-build" content="v124-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -595,7 +595,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.123</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.124</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1392,6 +1392,10 @@
       aria-expanded="false" hidden>Selection actions…</button>
     <button id="image-room-replace" type="button" title="Replace the active image in its current position">Replace…</button>
     <button id="image-room-remove" type="button" title="Remove the active image from the page">Remove</button>
+    <button id="image-room-edit" type="button" title="Unlock the frozen layout for editing" disabled>Edit</button>
+    <button id="image-room-freeze" type="button" aria-pressed="false" title="Freeze the page or rectangle for saving and printing" disabled>Freeze</button>
+    <button id="image-room-save" type="button" aria-haspopup="dialog" aria-controls="image-room-save-dialog"
+      title="Save the page or rectangle as a 300 ppi PNG" disabled>Save</button>
     <button id="image-room-preview" type="button" aria-haspopup="dialog" aria-controls="image-print-dialog" title="Preview the full page or selected rectangle">Print Preview</button>
     <button id="image-room-close" type="button">Close Room</button>
     <input id="image-room-files" type="file" accept="image/*,.svg,.avif,.bmp,.ico,.heic,.heif,.tif,.tiff" multiple hidden>
@@ -1410,6 +1414,26 @@
     <button type="button" data-selection-action="delete">Delete</button>
   </div>
   <p id="image-room-status" role="status"></p>
+</dialog>
+<dialog id="image-room-save-dialog" class="clipboard-dialog" aria-labelledby="image-room-save-title">
+  <form id="image-room-save-form">
+    <h2 id="image-room-save-title">Save Image Room as PNG</h2>
+    <label class="save-as-label" for="image-room-save-name">File name</label>
+    <input id="image-room-save-name" class="save-as-input" type="text" maxlength="125" required>
+    <div data-save-destination>
+      <label class="save-as-label" for="image-room-save-location">Save location</label>
+      <select class="save-as-input" id="image-room-save-location" aria-describedby="image-room-save-location-note">
+        <option value="file">Choose a folder</option>
+        <option value="download">Browser downloads</option>
+      </select>
+      <p id="image-room-save-location-note" class="save-location-note"></p>
+    </div>
+    <p id="image-room-save-error" class="save-as-error" role="status" hidden></p>
+    <div class="dialog-actions">
+      <button id="image-room-save-cancel" type="button">Cancel</button>
+      <button type="submit" class="primary">Download</button>
+    </div>
+  </form>
 </dialog>
 <dialog id="image-print-dialog" class="clipboard-dialog" aria-labelledby="image-print-title" aria-describedby="image-print-summary">
   <h2 id="image-print-title">Print Preview</h2>
@@ -15649,7 +15673,7 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
-<script src="./image-editor-v122.js"></script>
-<script src="./image-room-v123.js"></script>
+<script src="./image-editor-v124.js"></script>
+<script src="./image-room-v124.js"></script>
 </body>
 </html>
