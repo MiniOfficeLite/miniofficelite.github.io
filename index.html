@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v125-1">
+<meta name="office-lite-build" content="v126-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -596,7 +596,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.125</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.126</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1289,6 +1289,13 @@
         <option value="custom">Custom size (inches)</option>
       </select>
     </label>
+    <label>Orientation
+      <select id="image-sheet-orientation">
+        <option value="auto">Auto</option>
+        <option value="portrait">Portrait</option>
+        <option value="landscape">Landscape</option>
+      </select>
+    </label>
     <div id="image-custom-sheet" class="image-option-row" hidden>
       <label>Layout
         <select id="image-sheet-layout">
@@ -1377,6 +1384,10 @@
 <dialog id="image-room" aria-labelledby="image-room-title">
   <div class="image-tools" id="image-room-controls">
     <h2 id="image-room-title">Image Room</h2>
+    <select id="image-room-orientation" aria-label="Page orientation" title="A4 page orientation">
+      <option value="landscape">Landscape</option>
+      <option value="portrait">Portrait</option>
+    </select>
     <button id="image-room-add" class="primary" type="button" autofocus title="Add one or more images to the page">Add Images…</button>
     <button id="image-room-current" type="button" title="Place a copy of the image from the editor">Add Current Image</button>
     <button id="image-room-measure" type="button" aria-pressed="false" title="Measure the print distance in millimetres">Measure</button>
@@ -15678,7 +15689,7 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
-<script src="./image-editor-v124.js"></script>
-<script src="./image-room-v125.js"></script>
+<script src="./image-editor-v126.js"></script>
+<script src="./image-room-v126.js"></script>
 </body>
 </html>
