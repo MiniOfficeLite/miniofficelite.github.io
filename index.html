@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v117-1">
+<meta name="office-lite-build" content="v118-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -139,6 +139,7 @@
     width: min(100%, 480px, max(140px, calc((100dvh - var(--print-preview-chrome, 190px)) * var(--print-page-ratio))));
     aspect-ratio: var(--print-page-ratio); box-shadow: 0 0 0 1px #8d9690, 0 3px 12px #0002; }
   #image-print-picture { display: block; position: absolute; left: 50%; transform: translateX(-50%); object-fit: contain; }
+  #image-print-picture[data-photo-trim] { outline: 1px dashed #777; }
   #image-room { position: fixed; inset: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none;
     padding: 0; border: 0; background: #fff; color: var(--ink); }
   #image-room[open] { display: flex; flex-direction: column; }
@@ -591,7 +592,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.117</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.118</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1237,6 +1238,15 @@
           </optgroup>
         </select>
         <output id="image-photo-pixels" hidden></output>
+        <label hidden title="Minimum white space on each side inside the cut line">White border
+          <select id="image-photo-border">
+            <option value="0">0 mm</option>
+            <option value="1">1 mm</option>
+            <option value="2" selected>2 mm</option>
+            <option value="3">3 mm</option>
+            <option value="5">5 mm</option>
+          </select>
+        </label>
         <label id="image-photo-sheet-label" hidden><input id="image-photo-sheet" type="checkbox">Print sheet</label>
       </div>
     </fieldset>
@@ -15558,7 +15568,7 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
-<script src="./image-editor-v117.js"></script>
+<script src="./image-editor-v118.js"></script>
 <script src="./image-room-v115.js"></script>
 </body>
 </html>
