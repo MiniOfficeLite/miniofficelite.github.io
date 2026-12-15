@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v119-1">
+<meta name="office-lite-build" content="v120-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -592,7 +592,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.119</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.120</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -15166,6 +15166,7 @@ restorePdfTabPreference();
   const versionShareStatus = byId("version-share-status");
   const versionShareLink = byId("version-share-link");
   const action = byId("app-update-check");
+  const closeUpdate = byId("app-update-close");
   const status = byId("app-update-status");
   const preference = "office_lite_auto_update";
   const checkInterval = 5 * 60 * 1000;
@@ -15176,7 +15177,10 @@ restorePdfTabPreference();
   let nextCheck = 0;
   let checking = false;
   let updateActive = false;
+  let confirmRestart = false;
   let manualApply = false;
+  let manualWorker;
+  let applyTimer;
   let reloadTimer;
   let welcomeTimer;
   let installPrompt;
@@ -15373,32 +15377,54 @@ restorePdfTabPreference();
     return cellEditor || formulaBarDraft || document.activeElement?.isContentEditable ||
       fileActionBusy || pdfSession || pdfLoadInProgress || activePrintFrame ||
       (typeof officeImage !== "undefined" && officeImage.currentFile()) ||
+      (typeof officeImageRoom !== "undefined" && officeImageRoom.hasImages()) ||
       document.querySelector("dialog[open]:not(#app-update-dialog):not(#welcome-page)");
   }
 
   function updateControls(text) {
     const ready = updateActive || Boolean(registration?.waiting);
-    action.disabled = !registration || checking;
-    action.textContent = ready ? "Apply update" : "Check for update";
-    versionUpdate.textContent = action.textContent;
+    action.disabled = !registration || checking || manualApply;
+    closeUpdate.disabled = manualApply;
+    versionUpdate.textContent = ready ? "Apply update" : "Check for update";
+    action.textContent = manualApply ? "Applying…" : confirmRestart && ready ? "Restart and update" : versionUpdate.textContent;
     versionUpdate.disabled = !supported || action.disabled;
     if (text !== undefined) showUpdateStatus(text);
+    else if (manualApply) showUpdateStatus("Applying the update and reopening OfficeLite…");
+    else if (confirmRestart && ready) showUpdateStatus("Restarting closes open images, PDFs, and Image Room layouts. To save work first, choose Close.");
     else if (ready) showUpdateStatus(hasOpenWork()
-      ? "Update ready. Save and reopen OfficeLite when you finish your work."
+      ? "Update ready. Apply update when you are ready to reopen OfficeLite."
       : updateActive ? "Update ready. Close this panel to finish updating." : "Update ready to apply.");
+  }
+
+  function reloadForUpdate() {
+    if ((localSavePending || cellEditor || formulaBarDraft) && !saveLocal()) {
+      if (manualApply) {
+        manualApply = false;
+        manualWorker = undefined;
+        updateControls("Could not save the workspace locally. Close this dialog and save a copy before restarting.");
+      }
+      return;
+    }
+    location.reload();
   }
 
   function scheduleUpdateReload() {
     clearTimeout(reloadTimer);
-    if (!updateActive || (!automatic.checked && !manualApply) || document.hidden) return;
+    if (manualApply) {
+      if (updateActive && (!manualWorker || workers.controller === manualWorker)) {
+        clearTimeout(applyTimer);
+        reloadForUpdate();
+      }
+      return;
+    }
+    if (!updateActive || !automatic.checked || document.hidden) return;
     reloadTimer = setTimeout(() => {
       if (document.hidden) return;
       if (hasOpenWork() || dialog.open || welcome.open || versionMenu.open) {
         scheduleUpdateReload();
         return;
       }
-      if (localSavePending && !saveLocal()) return;
-      location.reload();
+      reloadForUpdate();
     }, reloadDelay);
   }
 
@@ -15470,8 +15496,12 @@ restorePdfTabPreference();
     action.click();
   });
   byId("welcome-updates").addEventListener("click", openUpdateDialog);
-  byId("app-update-close").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", scheduleUpdateReload);
+  closeUpdate.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("cancel", event => { if (manualApply) event.preventDefault(); });
+  dialog.addEventListener("close", () => {
+    confirmRestart = false;
+    scheduleUpdateReload();
+  });
   automatic.disabled = versionAutomatic.disabled = !supported;
   updateControls();
   if (!supported) return;
@@ -15509,12 +15539,24 @@ restorePdfTabPreference();
       void checkForUpdate({ manual: true });
       return;
     }
-    manualApply = true;
-    if (hasOpenWork()) updateControls("Update ready. Save and reopen OfficeLite when you finish your work.");
-    else {
-      dialog.close();
-      openEditor();
+    if (fileActionBusy || pdfLoadInProgress || activePrintFrame) {
+      showUpdateStatus("Finish the current file or print operation, then apply the update.");
+      return;
     }
+    if (hasOpenWork() && !confirmRestart) {
+      confirmRestart = true;
+      updateControls();
+      return;
+    }
+    confirmRestart = false;
+    manualApply = true;
+    manualWorker = registration?.waiting;
+    updateControls();
+    applyTimer = setTimeout(() => {
+      manualApply = false;
+      manualWorker = undefined;
+      updateControls("OfficeLite could not finish restarting. Try applying the update again.");
+    }, 15000);
     applyWaitingWorker();
     scheduleUpdateReload();
   });
@@ -15522,12 +15564,13 @@ restorePdfTabPreference();
   workers.addEventListener("controllerchange", () => {
     const current = workers.controller;
     if (current) showOfflineReady();
-    if (controller && current && controller !== current) {
+    const changed = current && (current === manualWorker || (controller && controller !== current));
+    controller = current;
+    if (changed) {
       updateActive = true;
       updateControls();
       scheduleUpdateReload();
     }
-    controller = current;
   });
 
   for (const event of ["pointerdown", "keydown", "input", "focusout"]) {
