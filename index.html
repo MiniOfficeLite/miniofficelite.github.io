@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v124-1">
+<meta name="office-lite-build" content="v125-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -148,9 +148,10 @@
   #image-room button, #image-room select { font-size: 16px; min-height: 36px; }
   #image-room-controls select { max-width: min(205px, 100%); }
   #image-room-close { margin-left: auto; }
-  #image-room-workspace { display: grid; place-items: center; flex: 1 1 0; min-height: 0; overflow: auto;
-    padding: 10px; }
-  #image-room-page { position: relative; flex: none; max-width: 100%; aspect-ratio: 1400 / 990;
+  #image-room-workspace { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: none; }
+  #image-room-stage { display: flex; align-items: center; justify-content: center; width: max-content;
+    min-width: 100%; min-height: 100%; box-sizing: border-box; padding: 10px; }
+  #image-room-page { position: relative; flex: none; aspect-ratio: 1400 / 990;
     background: white; outline: 1px solid #a9b2ac; }
   #image-room-page[data-drop] { outline: 3px solid var(--accent); }
   #image-room-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: default; }
@@ -595,7 +596,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.124</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.125</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1397,14 +1398,18 @@
     <button id="image-room-save" type="button" aria-haspopup="dialog" aria-controls="image-room-save-dialog"
       title="Save the page or rectangle as a 300 ppi PNG" disabled>Save</button>
     <button id="image-room-preview" type="button" aria-haspopup="dialog" aria-controls="image-print-dialog" title="Preview the full page or selected rectangle">Print Preview</button>
+    <button id="image-room-zoom" type="button" aria-label="Reset zoom to fit"
+      title="Reset zoom to fit. Use the mouse wheel or pinch to zoom.">Zoom 100%</button>
     <button id="image-room-close" type="button">Close Room</button>
     <input id="image-room-files" type="file" accept="image/*,.svg,.avif,.bmp,.ico,.heic,.heif,.tif,.tiff" multiple hidden>
   </div>
   <div id="image-room-workspace">
-    <div id="image-room-page">
-      <canvas id="image-room-canvas" width="1400" height="990" tabindex="0" aria-label="Image Room page" aria-describedby="image-room-status"></canvas>
-      <div id="image-room-overlay" hidden></div>
-      <output id="image-room-distance" aria-hidden="true" hidden></output>
+    <div id="image-room-stage">
+      <div id="image-room-page">
+        <canvas id="image-room-canvas" width="1400" height="990" tabindex="0" aria-label="Image Room page" aria-describedby="image-room-status"></canvas>
+        <div id="image-room-overlay" hidden></div>
+        <output id="image-room-distance" aria-hidden="true" hidden></output>
+      </div>
     </div>
   </div>
   <div id="image-room-selection-menu" role="group" aria-label="Selection actions" hidden>
@@ -15674,6 +15679,6 @@ restorePdfTabPreference();
 </script>
 <script src="./mail-gmail.js?v=103"></script>
 <script src="./image-editor-v124.js"></script>
-<script src="./image-room-v124.js"></script>
+<script src="./image-room-v125.js"></script>
 </body>
 </html>
