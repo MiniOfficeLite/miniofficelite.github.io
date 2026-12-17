@@ -128,6 +128,7 @@ const officeImage = (() => {
   const printSetup = byId("image-print-setup");
   const printPaper = byId("image-print-paper");
   const printOrientation = byId("image-print-orientation");
+  const printScale = byId("image-print-scale");
   const measurePaper = byId("image-measure-paper");
   const printPicture = byId("image-print-picture");
   const originalButton = byId("image-original");
@@ -1070,7 +1071,7 @@ const officeImage = (() => {
     if (image.sheet) {
       const printSize = image.printSize;
       return { landscape: printSize[0] > printSize[1], printSize, pageSize: printSize,
-        paper: image.sheet.layout.label, margin: 0, maxHeight: printSize[1] };
+        paper: image.sheet.layout.label, margin: 0, maxHeight: printSize[1], scale: 1 };
     }
 
     const { label: paper, mm: size, borderless } = printPapers.get(printPaper.value);
@@ -1080,12 +1081,11 @@ const officeImage = (() => {
     const [pageWidth, pageHeight] = pageSize;
     const composed = image.roomSelection !== undefined;
     const margin = composed || borderless ? 0 : imagePrintMargin;
-    const officePaper = ["a4", "letter"].includes(printPaper.value);
-    const heightLimit = officePaper && margin ? (landscape ? 184 : 270) : pageHeight;
-    const maxHeight = Math.min(heightLimit, pageHeight - margin * 2);
+    const maxHeight = pageHeight - margin * 2;
     const naturalSize = image.printSize || [image.width * mmPerInch / 96, image.height * mmPerInch / 96];
-    const scale = Math.min(1, (pageWidth - margin * 2) / naturalSize[0], maxHeight / naturalSize[1]);
-    return { landscape, pageSize, paper, margin, maxHeight, printSize: naturalSize.map(mm => mm * scale) };
+    const requested = Math.max(10, Math.min(100, Number(printScale.value) || 100)) / 100;
+    const scale = Math.min(requested, (pageWidth - margin * 2) / naturalSize[0], maxHeight / naturalSize[1]);
+    return { landscape, pageSize, paper, margin, maxHeight, scale, printSize: naturalSize.map(mm => mm * scale) };
   }
 
   function updateMeasurePaper() {
@@ -1094,7 +1094,7 @@ const officeImage = (() => {
   }
 
   function showPrintPage(image) {
-    const { printSize, pageSize, paper, margin } = imagePrintLayout(image);
+    const { printSize, pageSize, paper, margin, scale } = imagePrintLayout(image);
     const [pageWidth, pageHeight] = pageSize;
     printSetup.hidden = Boolean(image.sheet);
     printPage.style.setProperty("--print-page-ratio", pageWidth / pageHeight);
@@ -1108,26 +1108,33 @@ const officeImage = (() => {
     const trimSize = image.trimGuide ? " · Trim size " + printSize.map(mm => millimetres.format(mm)).join(" × ") + " mm" : "";
     byId("image-print-summary").textContent = scope + paper + " " + orientation + " · " +
       pageSize.join(" × ") + " mm" + trimSize + (image.sheet ? " · " + image.sheet.layout.density + " ppi" : "") +
-      " · Print at Actual size (100%)";
+      " · " + Math.floor(scale * 1000 + 1e-7) / 10 + "% content scale · Print at Actual size (100%)";
   }
 
-  printPreviewButton.onclick = () => {
+  printPreviewButton.onclick = print;
+  function print() {
     const image = outputImage() || working;
-    if (!image || printPreviewButton.disabled) return;
+    if (!image || printDialog.open) return;
+    if (photoSheet.checked && !result?.sheet) {
+      status("Prepare the print sheet before printing.", true);
+      return;
+    }
+    fileMenu.open = false;
     showPrintPage(image);
     printDialog.showModal();
-  };
+  }
   function previewRoom(file, width, height, paperSize, selection) {
     if (printDialog.open) return;
     const image = { file, width, height, url: URL.createObjectURL(file), printSize: paperSize, roomSelection: selection };
     roomPrintImage = image;
-    previousPrintOptions = { paper: printPaper.value, orientation: printOrientation.value };
+    previousPrintOptions = { paper: printPaper.value, orientation: printOrientation.value, scale: printScale.value };
     printPaper.value = "a4";
     printOrientation.value = "auto";
+    printScale.value = "100";
     showPrintPage(image);
     printDialog.showModal();
   }
-  printPaper.onchange = printOrientation.onchange = () => {
+  printPaper.onchange = printOrientation.onchange = printScale.onchange = () => {
     const image = roomPrintImage || outputImage() || working;
     if (image) showPrintPage(image);
     if (!ruler) return;
@@ -1142,22 +1149,16 @@ const officeImage = (() => {
       URL.revokeObjectURL(roomPrintImage.url);
       printPaper.value = previousPrintOptions.paper;
       printOrientation.value = previousPrintOptions.orientation;
+      printScale.value = previousPrintOptions.scale;
       roomPrintImage = previousPrintOptions = undefined;
     }
   });
   byId("image-print-confirm").onclick = () => {
     const image = roomPrintImage || outputImage() || working;
+    if (!image?.sheet && !printScale.reportValidity()) return;
     printDialog.close();
     void printImage(image);
   };
-
-  function print() {
-    if (photoSheet.checked && !result?.sheet) {
-      status("Prepare the print sheet before printing.", true);
-      return;
-    }
-    return printImage(outputImage() || working);
-  }
 
   async function printImage(image) {
     const file = image?.file;

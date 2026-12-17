@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v131-1">
+<meta name="office-lite-build" content="v132-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -291,6 +291,14 @@
 
   #pdf-message { margin: 0; min-height: 33px; padding: 7px 12px; border-top: 1px solid var(--line); }
   .office-print-frame { position: fixed; top: 0; left: -12000px; border: 0; height: 100vh; pointer-events: none; }
+  #office-print-dialog { width: min(780px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
+  .office-print-controls, #office-print-page-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; margin-block: 8px; }
+  .office-print-controls label { display: inline-flex; gap: 5px; align-items: center; }
+  :is(#office-print-scale, #image-print-scale) { width: 65px; min-height: 34px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+  #office-print-area { min-height: 100px; height: clamp(100px, 50dvh, 620px); overflow: auto; background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; }
+  #office-print-stage { margin: 12px auto; }
+  #office-print-stage > * { display: block; border: 0; transform-origin: top left; box-shadow: 0 2px 10px #0003; background: #fff; }
+  #office-print-stage .office-print-paper-preview { display: grid; place-items: center; overflow: hidden; }
   .tabs { display: flex; flex-wrap: wrap; max-width: 100%; padding: 3px; border-radius: 8px; background: var(--surface); gap: 3px; }
   .tabs button { min-height: 31px; border: 0; background: transparent; padding: 4px 11px; font-weight: 610; color: var(--quiet); }
   .tabs button[aria-selected="true"], .pdf-mode-title { background: var(--tool-background); color: var(--tool-ink); }
@@ -628,7 +636,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.131</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.132</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1449,6 +1457,39 @@
     </div>
   </form>
 </dialog>
+<dialog id="office-print-dialog" class="clipboard-dialog" aria-labelledby="office-print-title">
+  <h2 id="office-print-title">Print Preview</h2>
+  <div class="office-print-controls">
+    <label>Paper size
+      <select id="office-print-paper">
+        <option value="original">Original PDF paper size</option>
+        <option value="a3">A3</option><option value="a4" selected>A4</option><option value="a5">A5</option>
+        <option value="letter">Letter</option><option value="legal">Legal</option><option value="tabloid">Tabloid</option>
+      </select>
+    </label>
+    <label>Orientation
+      <select id="office-print-orientation">
+        <option value="auto">Auto</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option>
+      </select>
+    </label>
+    <label>Scale (%) <input id="office-print-scale" type="number" min="10" max="100" value="100" step="1" required></label>
+    <label id="office-print-flow-fit"><input id="office-print-one-page" type="checkbox"> Fit entire content on one page</label>
+  </div>
+  <p id="office-print-status" role="status"></p>
+  <div id="office-print-area" tabindex="0" aria-label="Print preview">
+    <div id="office-print-stage" hidden></div>
+  </div>
+  <div id="office-print-page-controls" hidden>
+    <button id="office-print-previous" type="button">Previous page</button>
+    <span id="office-print-page-number"></span>
+    <button id="office-print-next" type="button">Next page</button>
+  </div>
+  <p id="office-print-flow-note">Wide content shrinks to fit the paper. The browser print dialog shows the final page breaks.</p>
+  <div class="dialog-actions">
+    <form method="dialog"><button type="submit">Close</button></form>
+    <button id="office-print-confirm" class="primary" type="button" disabled>Print…</button>
+  </div>
+</dialog>
 <dialog id="image-print-dialog" class="clipboard-dialog" aria-labelledby="image-print-title" aria-describedby="image-print-summary">
   <h2 id="image-print-title">Print Preview</h2>
   <div id="image-print-setup" class="image-option-row">
@@ -1458,6 +1499,7 @@
     <label>Orientation <select id="image-print-orientation">
       <option value="auto">Auto</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option>
     </select></label>
+    <label>Scale (%) <input id="image-print-scale" type="number" min="10" max="100" value="100" step="1" required></label>
   </div>
   <p id="image-print-summary"></p>
   <div id="image-print-page">
@@ -1924,6 +1966,7 @@ if(__exports != exports)module.exports = exports;return module.exports}));
 
 <script src="./office-storage-v128.js?v=129"></script>
 <script src="./office-autosave-v129.js"></script>
+<script src="./office-print-v132.js"></script>
 <script>
 const DEFAULT_ROWS = 30;
 const DEFAULT_COLS = 14;
@@ -11237,7 +11280,7 @@ function updatePrintControl() {
     pdf && (pdfBusy || pdfLoadInProgress || !pdfSession?.canPrint) ||
     document.body.hasAttribute("data-image-tab") && !officeImage.currentFile());
   printFileButton.title = pdf && pdfSession && !pdfSession.canPrint
-    ? "This PDF’s permissions restrict printing." : "Open the browser print dialog to select a printer.";
+    ? "This PDF’s permissions restrict printing." : "Open print preview to choose paper, orientation and scale.";
   byId("quick-print").disabled = printFileButton.disabled;
   byId("quick-print").title = printFileButton.title;
 }
@@ -11288,38 +11331,14 @@ async function openOfficePrintFrame(title, pageWidth, prepare, readyToPrint) {
   }
 }
 
-async function printOfficeEditor(exportPdf = false) {
-  if (fileActionBusy || activePrintFrame || typeof window.print !== "function") return;
+function printOfficeEditor(exportPdf = false) {
+  if (fileActionBusy || activePrintFrame || document.querySelector("dialog[open]") || typeof window.print !== "function") return;
   fileMenu.open = false;
   commitOpenCell();
   const sheet = currentMode === "excel";
-  const { content, width } = sheet ? printableSheet() : printableDocument();
-  const landscape = width > 700;
-  const pageWidth = landscape ? 1031 : 702; // A4 content width after 12 mm margins.
-  if (width > pageWidth) content.style.zoom = String((pageWidth - 2) / width);
-  const title = sheet ? (sheetName || "Spreadsheet") : workspaceFilename.replace(/(?:-workspace)?\.json$/i, "") || "Document";
-  try {
-    await openOfficePrintFrame(title, pageWidth, printDoc => {
-      const printStyle = printDoc.createElement("style");
-      printStyle.textContent = document.querySelector("head style").textContent +
-        "\n@page { size: A4 " + (landscape ? "landscape" : "portrait") + "; margin: 12mm; }\n" +
-        "html { print-color-adjust: exact; -webkit-print-color-adjust: exact; }\n" +
-        "body { display: block; height: auto; overflow: visible; background: #fff; }\n" +
-        "#doc-page { min-height: 0; max-width: none; padding: 0; border: 0; box-shadow: none; }\n" +
-        "#doc-page table[data-doc-sized] { max-width: 100%; }\n" +
-        "#doc-page img { break-inside: avoid; max-height: 245mm; object-fit: contain; }\n" +
-        "tr { break-inside: avoid; }\n" +
-        "#grid td:not(.fit-cell):not(:has(.cell-rotation, .sheet-picture)) { white-space: pre-wrap; overflow-wrap: anywhere; }" +
-        "#grid td.wrap-cell .cell-text { max-height: none; }" +
-        "#grid tr:first-child td { border-top: 1px solid var(--grid); }" +
-        "#grid tr td:first-child { border-left: 1px solid var(--grid); }";
-      printDoc.head.append(printStyle);
-      printDoc.body.append(content);
-      if (!sheet && content.scrollWidth > pageWidth) content.style.zoom = String(pageWidth / content.scrollWidth);
-    }, () => setStatus(exportPdf ? "Choose Save as PDF in the print dialog." : "Select a printer in the print dialog."));
-  } catch {
-    setStatus(exportPdf ? "Could not prepare this editor for PDF export." : "Could not prepare this editor for printing.");
-  }
+  const { content } = sheet ? printableSheet() : printableDocument();
+  const title = sheet ? sheetName || "Spreadsheet" : editorFileNames.word || defaultEditorFileNames.word;
+  officePrint.openFlow(title, content, sheet, exportPdf);
 }
 
 function validViewZoom(percent) {
@@ -14456,64 +14475,10 @@ async function buildPdfDownload(session) {
   }
   return output.save();
 }
-async function printActivePdf() {
-  if (fileActionBusy || !pdfSession?.canPrint || pdfLoadInProgress || !finishPdfInlineEntry(true)) return;
+function printActivePdf() {
+  if (fileActionBusy || pdfBusy || !pdfSession?.canPrint || pdfLoadInProgress || !finishPdfInlineEntry(true)) return;
   fileMenu.open = false;
-  const includeEdits = !pdfOriginal;
-  await runPdfEdit("Preparing PDF for printing…", "Could not prepare this PDF for printing.", async session => {
-    let editedTask;
-    try {
-      if (includeEdits && session.notes.length) {
-        const bytes = await buildPdfDownload(session);
-        editedTask = openOfficePdfTask(await loadPdfEngine(), bytes);
-      }
-      const document = editedTask ? await editedTask.promise : session.doc;
-      await openOfficePrintFrame(session.name, 860, async (printDoc, imageUrl) => {
-        const css = [
-          "@page { margin: 0; }",
-          "html, body { margin: 0; padding: 0; }",
-          "section { break-inside: avoid; } section + section { break-before: page; }",
-          "img { display: block; width: 100%; height: 100%; }",
-        ];
-        const pageSizes = new Map();
-        for (let number = 1; number <= document.numPages; number++) {
-          pdfMessage.textContent = "Preparing page " + number + " of " + document.numPages + " for printing…";
-          const page = await document.getPage(number);
-          const size = page.getViewport({ scale: 1 });
-          const scale = Math.min(session.canPrintHighQuality ? 2.5 : 1, 2850 / Math.max(size.width, size.height));
-          const viewport = page.getViewport({ scale });
-          const canvas = printDoc.createElement("canvas");
-          canvas.width = Math.max(1, Math.ceil(viewport.width));
-          canvas.height = Math.max(1, Math.ceil(viewport.height));
-          await page.render({ canvas, viewport, intent: "print", background: "#ffffff" }).promise;
-          const blob = await new Promise(resolve => canvas.toBlob(resolve));
-          canvas.width = canvas.height = 1;
-          if (!blob) throw new Error("Could not prepare the print image");
-          const width = size.width.toFixed(2) + "pt", height = size.height.toFixed(2) + "pt";
-          const key = width + " " + height;
-          if (!pageSizes.has(key)) {
-            const cssName = "officePdf" + (pageSizes.size + 1);
-            css.push("@page " + cssName + " { size: " + key + "; margin: 0; }");
-            pageSizes.set(key, cssName);
-          }
-          const section = printDoc.createElement("section");
-          section.style.page = pageSizes.get(key);
-          section.style.width = width;
-          section.style.height = "calc(" + height + " - 0.35pt)";
-          const image = printDoc.createElement("img");
-          image.src = imageUrl(blob);
-          image.alt = "PDF page " + number;
-          section.append(image);
-          printDoc.body.append(section);
-        }
-        const style = printDoc.createElement("style");
-        style.textContent = css.join("\n");
-        printDoc.head.append(style);
-      }, () => { pdfMessage.textContent = "Select a printer in the print dialog."; });
-    } finally {
-      if (editedTask) await editedTask.destroy().catch(() => {});
-    }
-  });
+  officePrint.openPdf(pdfSession, !pdfOriginal);
 }
 
 function pdfWordLinkBounds(viewport, annotation) {
@@ -15388,7 +15353,7 @@ restorePdfTabPreference();
   }, { once: true });
 })();
 </script>
-<script src="./image-editor-v126.js?v=129"></script>
+<script src="./image-editor-v126.js?v=132"></script>
 <script src="./image-room-v126.js?v=129"></script>
 </body>
 </html>
