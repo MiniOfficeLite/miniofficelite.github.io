@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v129-1">
+<meta name="office-lite-build" content="v130-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -66,9 +66,9 @@
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button.primary { background: var(--primary-bg); color: #fff; border-color: var(--primary-bg); font-weight: 650; }
   button.primary:hover { background: var(--primary-hover); }
-  .topbar { position: relative; z-index: 6; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 8px 12px; background: var(--paper); border-bottom: 1px solid var(--line); }
+  .topbar { position: relative; z-index: 6; display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: 4px; padding: 8px 12px; background: var(--paper); border-bottom: 1px solid var(--line); }
   .current-file-name {
-    flex: 0 0 100%; min-width: 0; padding: 1px 6px; overflow: hidden;
+    grid-column: 1 / -1; min-width: 0; padding: 1px 6px; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; text-align: center;
     font-size: 14px; font-weight: 650; line-height: 1.3; color: var(--ink);
   }
@@ -78,7 +78,11 @@
       white-space: normal; overflow-wrap: anywhere;
     }
   }
-  .topbar :is(.editor-controls, .file-shortcuts, .actions, .file-controls) { display: contents; }
+  .topbar-file { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .topbar-file #file-menu .menu-panel { left: 0; right: auto; }
+  #file-menu[open] > summary { background: var(--header-full); color: var(--accent); border-color: currentColor; }
+  .topbar-tools { display: flex; flex-wrap: wrap; align-items: center; gap: inherit; min-width: 0; padding-block: 7px 0; }
+  .topbar-tools :is(.editor-controls, .file-shortcuts, .actions) { display: contents; }
   .topbar :is(.brand, .tabs) { margin-inline-end: 3px; }
   .brand { display: flex; align-items: center; gap: 9px; white-space: nowrap; font-size: 17px; font-weight: 720; letter-spacing: -.025em; }
   .brand-mark { display: block; flex: none; width: 48px; height: 48px; object-fit: contain; }
@@ -287,7 +291,7 @@
 
   #pdf-message { margin: 0; min-height: 33px; padding: 7px 12px; border-top: 1px solid var(--line); }
   .office-print-frame { position: fixed; top: 0; left: -12000px; border: 0; height: 100vh; pointer-events: none; }
-  .tabs { display: flex; padding: 3px; border-radius: 8px; background: var(--surface); gap: 3px; }
+  .tabs { display: flex; flex-wrap: wrap; max-width: 100%; padding: 3px; border-radius: 8px; background: var(--surface); gap: 3px; }
   .tabs button { min-height: 31px; border: 0; background: transparent; padding: 4px 11px; font-weight: 610; color: var(--quiet); }
   .tabs button[aria-selected="true"], .pdf-mode-title { background: var(--tool-background); color: var(--tool-ink); }
   :is(#btn-mode-excel, #excel-tools, #sheet-formula-tools) { --tool-background: #dff2e8; --tool-ink: #12573b; }
@@ -562,7 +566,8 @@
   @media (max-width: 648px) {
     .topbar { gap: 5px 6px; padding: 6px 10px; }
     .brand { font-size: 15px; }
-    .brand .brand-mark { width: 42px; height: 42px; }
+    .topbar-file .brand-mark { width: 42px; height: 42px; }
+    .topbar-tools { padding-block-start: 4px; }
     .save-state { font-size: 11px; }
     .actions button, summary { padding-inline: 7px; }
     .ribbon, .formula-bar, .status-bar { padding-inline: 10px; }
@@ -585,86 +590,88 @@
 <body>
 <header class="topbar">
   <div id="current-file-name" class="current-file-name" aria-live="polite" dir="auto" title="New Sheet">New Sheet</div>
-  <div class="brand">
-    <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
-    <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.129</summary>
-      <div class="menu-panel">
-        <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
-        <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
-        <button id="version-share" type="button" hidden>Share app…</button>
-        <button id="version-copy-link" type="button">Copy app link</button>
-        <p id="version-share-status" role="status" hidden></p>
-        <input id="version-share-link" class="save-as-input" aria-label="OfficeLite share link" type="url" readonly hidden>
-      </div>
-    </details>
-  </div>
-  <div class="editor-controls">
-    <div class="tabs" role="tablist" aria-label="Editor">
-      <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap" title="Open the spreadsheet editor">Spreadsheet</button>
-      <button id="btn-mode-word" role="tab" aria-selected="false" aria-controls="word-wrap" title="Open the document editor" tabindex="-1">Document</button>
-      <button id="btn-mode-pdf" role="tab" aria-selected="false" aria-controls="pdf-dialog" title="Open the PDF reader and editor" tabindex="-1">PDF</button>
-      <button id="btn-mode-image" role="tab" aria-selected="false" aria-controls="image-editor" title="Open the image editor" tabindex="-1" disabled>Image</button>
+  <div class="topbar-file">
+    <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">
+  <details id="file-menu" class="menu">
+    <summary title="Open file and workspace commands">File</summary>
+    <div class="menu-panel">
+      <div id="current-workspace-filename" data-office-command class="workspace-filename">office-lite-workspace.json</div>
+      <button id="btn-uninstall-app" type="button" hidden aria-haspopup="dialog" aria-controls="app-uninstall-dialog">Uninstall OfficeLite…</button>
+      <button id="btn-new-editor" data-office-command>New Workbook</button>
+      <button id="btn-new-pdf" data-pdf-command type="button">New PDF</button>
+      <button id="btn-open-xlsx" data-office-command title="Open an Excel workbook (.xlsx)">Open Excel Workbook…</button>
+      <button id="btn-open-document" data-office-command hidden title="Word (.docx), WordPad (.rtf), text (.txt), or Markdown (.md)">Open Document…</button>
+      <button id="btn-open-pdf" data-pdf-command type="button">Open PDF…</button>
+      <button id="file-open-image" data-image-command type="button" title="Replace the single image in the editor">Open Single Image…</button>
+      <button id="file-open-app-storage" type="button">Open Saved Files…</button>
+      <button id="file-save-image-now" data-image-command type="button" class="file-shortcut" disabled>Save Image <span class="shortcut" aria-hidden="true">Ctrl+S</span></button>
+      <button id="file-save-image" data-image-command type="button" class="file-shortcut" disabled>Save Image As… <span class="shortcut" aria-hidden="true">Ctrl+Shift+S</span></button>
+      <button id="btn-load" data-office-command>Open workspace</button>
+      <button id="btn-save" data-office-command class="file-shortcut">Save <span class="shortcut" aria-hidden="true">Ctrl+S</span></button>
+      <button id="file-save-pdf" data-pdf-command type="button" class="file-shortcut" disabled>Save PDF <span class="shortcut" aria-hidden="true">Ctrl+S</span></button>
+      <button id="btn-save-as" data-office-command class="file-shortcut">Save As… <span class="shortcut" aria-hidden="true">Ctrl+Shift+S</span></button>
+      <button id="file-save-pdf-as" data-pdf-command type="button" class="file-shortcut" disabled>Save PDF As… <span class="shortcut" aria-hidden="true">Ctrl+Shift+S</span></button>
+      <button id="btn-print-file" type="button" class="file-shortcut">Print File… <span class="shortcut" aria-hidden="true">Ctrl+P</span></button>
+      <button id="btn-view-pdf" data-pdf-command type="button">View PDF</button>
+      <button id="btn-edit-pdf" data-pdf-command type="button">Edit PDF</button>
+      <button id="file-convert-pdf-word" data-pdf-command type="button" disabled>Convert to Word…</button>
+      <button id="btn-export-pdf" data-office-command type="button">Export PDF…</button>
+      <button id="btn-insert-image" data-office-command>Insert Image…</button>
+      <button id="btn-csv" data-office-command>Download CSV</button>
+      <button id="btn-download-markdown" data-office-command>Download Markdown (.md)</button>
+      <button id="btn-download-zip" data-office-command>Download as ZIP</button>
+      <button id="btn-clear" data-office-command class="danger">Clear spreadsheet</button>
+      <button id="btn-welcome-install" type="button" aria-haspopup="dialog" aria-controls="welcome-page">Welcome &amp; install</button>
     </div>
-    <div class="file-shortcuts" role="group" aria-label="File shortcuts">
-      <button id="quick-pdf" type="button" title="Export the active editor as PDF">Export PDF</button>
-      <button id="quick-new" type="button" data-file-shortcut="btn-new-editor">New Workbook</button>
-      <button id="quick-open" type="button" data-file-shortcut="btn-open-xlsx" title="Open an Excel workbook (.xlsx)">Open</button>
-      <button type="button" data-file-shortcut="btn-save" title="Choose a save destination">Save</button>
-      <button type="button" data-file-shortcut="btn-insert-image">Insert Image…</button>
-    </div>
+  </details>
   </div>
-  <div class="actions">
-    <button id="app-autosave" type="button" aria-pressed="true">AutoSave</button>
-    <span id="app-autosave-status" class="save-state" role="status" hidden></span>
-    <button id="app-storage-shortcut" type="button" aria-haspopup="dialog" aria-controls="app-storage-dialog">App Storage</button>
-    <span id="save-state" class="save-state" role="status" hidden></span>
-    <select id="app-theme" aria-label="Background theme" title="Background theme">
-      <option value="light">Light theme</option>
-      <option value="dark">Dark theme</option>
-      <option value="warm">Warm theme</option>
-    </select>
-    <button id="btn-edit" aria-haspopup="menu" aria-expanded="false" aria-controls="edit-menu">Edit</button>
-    <details id="markdown-menu" class="menu">
-      <summary title="Open Markdown import, copy and export commands">Markdown</summary>
-      <div class="menu-panel">
-        <button id="btn-open-markdown">Open Markdown…</button>
-        <button id="btn-copy-markdown">Copy as Markdown</button>
-        <button id="btn-markdown-download">Download Markdown</button>
-        <button id="btn-save-as-markdown">Save As Markdown…</button>
-      </div>
-    </details>
-    <div class="file-controls">
-      <details id="file-menu" class="menu">
-        <summary title="Open file and workspace commands">File</summary>
+  <div class="topbar-tools">
+    <div class="brand">Office Lite
+      <details id="version-menu" class="menu">
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.130</summary>
         <div class="menu-panel">
-          <div id="current-workspace-filename" data-office-command class="workspace-filename">office-lite-workspace.json</div>
-          <button id="btn-uninstall-app" type="button" hidden aria-haspopup="dialog" aria-controls="app-uninstall-dialog">Uninstall OfficeLite…</button>
-          <button id="btn-new-editor" data-office-command>New Workbook</button>
-          <button id="btn-new-pdf" data-pdf-command type="button">New PDF</button>
-          <button id="btn-open-xlsx" data-office-command title="Open an Excel workbook (.xlsx)">Open Excel Workbook…</button>
-          <button id="btn-open-document" data-office-command hidden title="Word (.docx), WordPad (.rtf), text (.txt), or Markdown (.md)">Open Document…</button>
-          <button id="btn-open-pdf" data-pdf-command type="button">Open PDF…</button>
-          <button id="file-open-image" data-image-command type="button" title="Replace the single image in the editor">Open Single Image…</button>
-          <button id="file-open-app-storage" type="button">Open Saved Files…</button>
-          <button id="file-save-image-now" data-image-command type="button" class="file-shortcut" disabled>Save Image <span class="shortcut" aria-hidden="true">Ctrl+S</span></button>
-          <button id="file-save-image" data-image-command type="button" class="file-shortcut" disabled>Save Image As… <span class="shortcut" aria-hidden="true">Ctrl+Shift+S</span></button>
-          <button id="btn-load" data-office-command>Open workspace</button>
-          <button id="btn-save" data-office-command class="file-shortcut">Save <span class="shortcut" aria-hidden="true">Ctrl+S</span></button>
-          <button id="file-save-pdf" data-pdf-command type="button" class="file-shortcut" disabled>Save PDF <span class="shortcut" aria-hidden="true">Ctrl+S</span></button>
-          <button id="btn-save-as" data-office-command class="file-shortcut">Save As… <span class="shortcut" aria-hidden="true">Ctrl+Shift+S</span></button>
-          <button id="file-save-pdf-as" data-pdf-command type="button" class="file-shortcut" disabled>Save PDF As… <span class="shortcut" aria-hidden="true">Ctrl+Shift+S</span></button>
-          <button id="btn-print-file" type="button" class="file-shortcut">Print File… <span class="shortcut" aria-hidden="true">Ctrl+P</span></button>
-          <button id="btn-view-pdf" data-pdf-command type="button">View PDF</button>
-          <button id="btn-edit-pdf" data-pdf-command type="button">Edit PDF</button>
-          <button id="file-convert-pdf-word" data-pdf-command type="button" disabled>Convert to Word…</button>
-          <button id="btn-export-pdf" data-office-command type="button">Export PDF…</button>
-          <button id="btn-insert-image" data-office-command>Insert Image…</button>
-          <button id="btn-csv" data-office-command>Download CSV</button>
-          <button id="btn-download-markdown" data-office-command>Download Markdown (.md)</button>
-          <button id="btn-download-zip" data-office-command>Download as ZIP</button>
-          <button id="btn-clear" data-office-command class="danger">Clear spreadsheet</button>
-          <button id="btn-welcome-install" type="button" aria-haspopup="dialog" aria-controls="welcome-page">Welcome &amp; install</button>
+          <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
+          <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
+          <button id="version-share" type="button" hidden>Share app…</button>
+          <button id="version-copy-link" type="button">Copy app link</button>
+          <p id="version-share-status" role="status" hidden></p>
+          <input id="version-share-link" class="save-as-input" aria-label="OfficeLite share link" type="url" readonly hidden>
+        </div>
+      </details>
+    </div>
+    <div class="editor-controls">
+      <div class="tabs" role="tablist" aria-label="Editor">
+        <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap" title="Open the spreadsheet editor">Spreadsheet</button>
+        <button id="btn-mode-word" role="tab" aria-selected="false" aria-controls="word-wrap" title="Open the document editor" tabindex="-1">Document</button>
+        <button id="btn-mode-pdf" role="tab" aria-selected="false" aria-controls="pdf-dialog" title="Open the PDF reader and editor" tabindex="-1">PDF</button>
+        <button id="btn-mode-image" role="tab" aria-selected="false" aria-controls="image-editor" title="Open the image editor" tabindex="-1" disabled>Image</button>
+      </div>
+      <div class="file-shortcuts" role="group" aria-label="File shortcuts">
+        <button id="quick-pdf" type="button" title="Export the active editor as PDF">Export PDF</button>
+        <button id="quick-new" type="button" data-file-shortcut="btn-new-editor">New Workbook</button>
+        <button id="quick-open" type="button" data-file-shortcut="btn-open-xlsx" title="Open an Excel workbook (.xlsx)">Open</button>
+        <button type="button" data-file-shortcut="btn-save" title="Choose a save destination">Save</button>
+        <button type="button" data-file-shortcut="btn-insert-image">Insert Image…</button>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="app-autosave" type="button" aria-pressed="true">AutoSave</button>
+      <span id="app-autosave-status" class="save-state" role="status" hidden></span>
+      <button id="app-storage-shortcut" type="button" aria-haspopup="dialog" aria-controls="app-storage-dialog">App Storage</button>
+      <span id="save-state" class="save-state" role="status" hidden></span>
+      <select id="app-theme" aria-label="Background theme" title="Background theme">
+        <option value="light">Light theme</option>
+        <option value="dark">Dark theme</option>
+        <option value="warm">Warm theme</option>
+      </select>
+      <button id="btn-edit" aria-haspopup="menu" aria-expanded="false" aria-controls="edit-menu">Edit</button>
+      <details id="markdown-menu" class="menu">
+        <summary title="Open Markdown import, copy and export commands">Markdown</summary>
+        <div class="menu-panel">
+          <button id="btn-open-markdown">Open Markdown…</button>
+          <button id="btn-copy-markdown">Copy as Markdown</button>
+          <button id="btn-markdown-download">Download Markdown</button>
+          <button id="btn-save-as-markdown">Save As Markdown…</button>
         </div>
       </details>
       <button id="quick-print" class="print-shortcut" type="button" aria-label="Print File" title="Print File (Ctrl+P)">
@@ -673,15 +680,15 @@
           <path d="M6 15h12v6H6z"/>
         </svg>
       </button>
+      <input type="file" id="file-input" accept=".json,application/json" hidden>
+      <input type="file" id="markdown-file-input" accept=".md,.markdown,text/markdown" hidden>
+      <input type="file" id="pdf-file-input" accept=".pdf,application/pdf" hidden>
+      <input type="file" id="insert-image-input" accept=".png,.jpg,.jpeg,.webp,.gif,image/png,image/jpeg,image/webp,image/gif" hidden>
+      <input type="file" id="document-file-input" accept=".docx,.rtf,.txt,.md,.markdown" hidden>
+      <input type="file" id="excel-file-input" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+      <button id="btn-xls" class="primary">Export Excel</button>
+      <button id="btn-word" class="primary" hidden>Export Word</button>
     </div>
-    <input type="file" id="file-input" accept=".json,application/json" hidden>
-    <input type="file" id="markdown-file-input" accept=".md,.markdown,text/markdown" hidden>
-    <input type="file" id="pdf-file-input" accept=".pdf,application/pdf" hidden>
-    <input type="file" id="insert-image-input" accept=".png,.jpg,.jpeg,.webp,.gif,image/png,image/jpeg,image/webp,image/gif" hidden>
-    <input type="file" id="document-file-input" accept=".docx,.rtf,.txt,.md,.markdown" hidden>
-    <input type="file" id="excel-file-input" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
-    <button id="btn-xls" class="primary">Export Excel</button>
-    <button id="btn-word" class="primary" hidden>Export Word</button>
   </div>
 </header>
 
