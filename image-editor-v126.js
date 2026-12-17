@@ -334,6 +334,12 @@ const officeImage = (() => {
     }
   }
 
+  function imageFilenameStem(filename) {
+    return filename.replace(/\.[^.]+$/, "")
+      .replace(/(?:-workspace)?\.(?:json|xlsx|docx|pdf|rtf|txt|md|markdown)$/i, "")
+      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 109) || "OfficeLite";
+  }
+
   function fileSize(bytes) {
     if (bytes < 1000) return bytes + " B";
     const [divisor, unit] = bytes < 1000000 ? [1000, "KB"] : [1000000, "MB"];
@@ -970,7 +976,7 @@ const officeImage = (() => {
     status("Preparing the preview…");
     try {
       const image = await renderImage(working, request);
-      const stem = mailName(source.file.name.replace(/\.[^.]+$/, "")).slice(0, 109);
+      const stem = imageFilenameStem(source.file.name);
       const suffix = sheet?.custom ? (sheet.single ? "-print" : "-sheet") + "-" +
         sheet.printInches.join("x") + "in-" + sheet.density + "ppi"
         : sheet ? "-sheet" : preset ? "-" + photoSize.value : "-resized";
@@ -1544,7 +1550,7 @@ const officeImage = (() => {
       canvas.getContext("2d").drawImage(picture.drawable, area.x, area.y, area.width, area.height,
         0, 0, area.width, area.height);
       const blob = await canvasBlob(canvas, "image/png");
-      const stem = mailName(source.file.name.replace(/\.[^.]+$/, "")).slice(0, 109);
+      const stem = imageFilenameStem(source.file.name);
       return new File([blob], stem + (bounds ? "-crop" : "") + ".png", { type: "image/png" });
     } finally {
       if (picture !== image.picture) picture.close();
