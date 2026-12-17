@@ -1040,7 +1040,7 @@ const officeImageRoom = (() => {
     const stored = await saveDestination.save(name, "image/png", ".png", "PNG image", () => file);
     if (stored) {
       saveDialog.close();
-      status((stored.downloaded ? "Downloaded " : "Saved ") + stored.name + ".");
+      status(stored.message);
     }
   });
 
