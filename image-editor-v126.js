@@ -987,6 +987,7 @@ const officeImage = (() => {
       result = { file, url, width: image.width, height: image.height, depth: request.depth, printSize: request.printSize,
         trimGuide: border > 0 && !sheet,
         sheet: sheet ? { layout: sheet, photoWidth: request.width, photoHeight: request.height } : null };
+      officeAutoSave.image(file);
       if (sheet && !sheet.single) sheetOrder = sheet.order;
       showingOriginal = false;
       showPreview();
@@ -1586,6 +1587,7 @@ const officeImage = (() => {
         if (working !== source) closeImage(working);
         working = { file, picture, width: bounds.width, height: bounds.height,
           url: URL.createObjectURL(file) };
+        officeAutoSave.image(file);
         const preset = photoPreset();
         [width.value, height.value] = preset ? photoDimensions(preset) : [working.width, working.height];
         lastDimension = width;

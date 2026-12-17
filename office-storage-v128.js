@@ -40,7 +40,10 @@ const officeStorage = (() => {
       const limitRequest = settings.get(tool);
       let result;
       let failure;
-      transaction.oncomplete = () => resolve(result);
+      transaction.oncomplete = () => {
+        resolve(result);
+        if (change && tool === activeStorageTool()) refreshShortcut();
+      };
       transaction.onabort = () => reject(failure || transaction.error || new Error("App Storage was interrupted."));
       limitRequest.onsuccess = () => {
         const limit = limitRequest.result ?? 100;
@@ -64,7 +67,7 @@ const officeStorage = (() => {
   }
 
   function matchingName(records, parent, name) {
-    return records.find(entry => entry.parent === parent && entry.name.toLowerCase() === name.toLowerCase());
+    return records.find(entry => !entry.draft && entry.parent === parent && entry.name.toLowerCase() === name.toLowerCase());
   }
 
   function putFile(tool, parent, name, blob, state, replace) {
@@ -79,6 +82,40 @@ const officeStorage = (() => {
         throw new Error("This would exceed the " + limit + " MB App Storage limit. Free up space or raise the limit in Open Saved Files.");
       }
       entries.put({ id: existing?.id ?? crypto.randomUUID(), tool, parent, name, blob, state, size });
+    });
+  }
+
+  const shortcut = document.getElementById("app-storage-shortcut");
+  let shortcutRequest = 0;
+
+  async function refreshShortcut() {
+    const request = ++shortcutRequest;
+    const tool = activeStorageTool();
+    shortcut.removeAttribute("data-has-files");
+    shortcut.textContent = "App Storage";
+    shortcut.title = toolLabels[tool] + " App Storage";
+    try {
+      const { records } = await withTool(tool);
+      if (request !== shortcutRequest) return;
+      const count = records.filter(entry => !entry.folder).length;
+      shortcut.toggleAttribute("data-has-files", count > 0);
+      shortcut.textContent = count ? "App Storage" : "App Storage · No files";
+      shortcut.title = toolLabels[tool] + " App Storage · " + (count || "No") + (count === 1 ? " file" : " files");
+    } catch {
+      if (request === shortcutRequest) shortcut.title = toolLabels[tool] + " App Storage is unavailable";
+    }
+  }
+
+  function putDraft(tool, name, blob, state, updated) {
+    const id = "autosave-" + tool;
+    const size = blob.size + (state?.notes ? new Blob([JSON.stringify(state.notes)]).size : 0);
+    return withTool(tool, ({ records, limit, used }, entries) => {
+      const existing = records.find(entry => entry.id === id);
+      if (existing?.updated > updated) return;
+      if (used - (existing?.size ?? 0) + size > limit * megabyte) {
+        throw new Error("App Storage is full. Free up space or raise the limit in Open Saved Files.");
+      }
+      entries.put({ id, tool, parent: root, name, blob, state, size, draft: true, updated });
     });
   }
 
@@ -150,15 +187,21 @@ const officeStorage = (() => {
   function fileButton(entry) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = entry.name;
+    button.textContent = entry.draft ? "AutoSave draft · " + entry.name : entry.name;
     button.setAttribute("aria-pressed", String(selectedFile?.id === entry.id));
     button.onclick = () => {
       selectedFile = entry;
       for (const row of filesList.querySelectorAll("button")) row.setAttribute("aria-pressed", String(row === button));
-      selectedName.textContent = entry.name;
-      actions.hidden = false;
+      showSelectedFile();
     };
     return button;
+  }
+
+  function showSelectedFile() {
+    actions.hidden = !selectedFile;
+    selectedName.textContent = selectedFile?.draft ? "AutoSaved " + new Date(selectedFile.updated).toLocaleString() : selectedFile?.name || "";
+    document.getElementById("app-storage-rename").hidden = Boolean(selectedFile?.draft);
+    document.getElementById("app-storage-move-folder").closest(".app-storage-controls").hidden = Boolean(selectedFile?.draft);
   }
 
   async function refreshManager(folder, selection) {
@@ -169,10 +212,9 @@ const officeStorage = (() => {
     limitSelect.value = limit;
     usage.textContent = usageText({ used, limit });
     const files = records.filter(entry => !entry.folder && entry.parent === folderSelect.value);
-    files.sort((a, b) => a.name.localeCompare(b.name));
+    files.sort((a, b) => Number(Boolean(b.draft)) - Number(Boolean(a.draft)) || a.name.localeCompare(b.name));
     selectedFile = files.find(entry => entry.id === selection);
-    actions.hidden = !selectedFile;
-    selectedName.textContent = selectedFile?.name || "";
+    showSelectedFile();
     filesList.replaceChildren();
     for (const entry of files) {
       const item = document.createElement("li");
@@ -239,13 +281,17 @@ const officeStorage = (() => {
 
   document.getElementById("app-storage-open").onclick = () => {
     if (!selectedFile) return;
-    const { blob, name, state } = selectedFile;
+    const { blob, name, state, draft } = selectedFile;
     dialog.close();
-    void openAppStorageFile(new File([blob], name, { type: blob.type }), managerTool, state);
+    const file = new File([blob], name, { type: blob.type });
+    if (draft) void openOfficeAutoSaveDraft(file, managerTool, state);
+    else void openAppStorageFile(file, managerTool, state);
   };
-  document.getElementById("app-storage-download").onclick = () => {
-    if (selectedFile) downloadFile(selectedFile.name, selectedFile.blob.type, selectedFile.blob);
-  };
+  document.getElementById("app-storage-download").onclick = () => manage(async () => {
+    if (!selectedFile) return;
+    if (selectedFile.draft) await downloadOfficeAutoSaveDraft(selectedFile);
+    else downloadFile(selectedFile.name, selectedFile.blob.type, selectedFile.blob);
+  });
   document.getElementById("app-storage-delete").onclick = () => manage(async () => {
     const file = selectedFile;
     if (!file || !confirm("Delete “" + file.name + "” from App Storage?")) return;
@@ -283,5 +329,8 @@ const officeStorage = (() => {
     if (selectedFile) await moveFile(selectedFile.name, moveSelect.value);
   });
 
-  return { createFolder, lastFolder, openManager, populateFolders, putFile, storageError, toolLabels, usageText, withTool };
+  new MutationObserver(refreshShortcut).observe(document.body, {
+    attributes: true, attributeFilter: ["data-pdf-tab", "data-image-tab"]
+  });
+  return { createFolder, lastFolder, openManager, populateFolders, putDraft, putFile, refreshShortcut, storageError, toolLabels, usageText, withTool };
 })();
