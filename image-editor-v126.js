@@ -133,6 +133,7 @@ const officeImage = (() => {
   const originalButton = byId("image-original");
   const fileOpenButton = byId("file-open-image");
   const fileSaveButton = byId("file-save-image");
+  const fileSaveNowButton = byId("file-save-image-now");
   const saveDialog = byId("image-save-dialog");
   const saveName = byId("image-save-name");
   const destination = setupSaveDestination(saveDialog, "image-save", () => "Download");
@@ -314,7 +315,7 @@ const officeImage = (() => {
     openButton.disabled = fileOpenButton.disabled = rectangleButton.disabled = slicerButton.disabled = busy;
     openButton.textContent = source ? "Add Images…" : "Open Images…";
     openButton.title = source ? "Keep the current image and add more in Image Room" : "Open one image or arrange several in Image Room";
-    saveButton.disabled = fileSaveButton.disabled = busy || !outputImage() || cropping;
+    saveButton.disabled = fileSaveButton.disabled = fileSaveNowButton.disabled = busy || !outputImage() || cropping;
     printPreviewButton.disabled = busy || !working || cropping || (photoSheet.checked && sheetPrint.disabled);
     originalButton.hidden = !outputImage();
     originalButton.disabled = busy || cropping;
@@ -1004,10 +1005,11 @@ const officeImage = (() => {
     }
   }
 
-  function saveAs() {
+  function saveAs(keepName = false) {
     const output = outputImage();
     if (!output || busy || !cropForm.hidden || document.querySelector("dialog[open]")) return;
     fileMenu.open = false;
+    byId("image-save-title").textContent = keepName ? "Save Image" : "Save Image As";
     saveName.value = output.file.name;
     saveName.setCustomValidity("");
     destination.reset();
@@ -1030,7 +1032,7 @@ const officeImage = (() => {
     const saved = await destination.save(name, file.type, extension, label, () => file);
     if (saved) {
       saveDialog.close();
-      status((saved.downloaded ? "Downloaded " : "Saved ") + saved.name + ".");
+      status(saved.message);
     }
   });
 
@@ -1724,7 +1726,8 @@ const officeImage = (() => {
       void useImage("copy");
     }
   });
-  saveButton.onclick = fileSaveButton.onclick = saveAs;
+  saveButton.onclick = fileSaveButton.onclick = () => saveAs();
+  fileSaveNowButton.onclick = () => saveAs(true);
   byId("image-save-cancel").onclick = () => saveDialog.close();
   saveName.oninput = () => saveName.setCustomValidity("");
   new ResizeObserver(sizePreview).observe(viewport);
@@ -1734,6 +1737,6 @@ const officeImage = (() => {
   webpSupported = probe.toDataURL("image/webp").startsWith("data:image/webp");
   tab.disabled = false;
   updateControls();
-  return { openTab, leave, currentFile, saveAs, print, previewRoom, encodePrintPng, setZoom,
+  return { openTab, openFile, leave, currentFile, saveAs, print, previewRoom, encodePrintPng, setZoom,
     fileName: () => source?.file.name || "New Image", percent: () => zoom };
 })();

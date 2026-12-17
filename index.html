@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v127-1">
+<meta name="office-lite-build" content="v128-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -327,6 +327,18 @@
   .shortcut { color: var(--quiet); font-size: 11px; }
   .clipboard-dialog { width: min(360px, calc(100vw - 24px)); border: 1px solid var(--line); border-radius: 12px; padding: 17px; color: var(--ink); background: var(--paper); }
   .clipboard-dialog::backdrop { background: #162d2280; }
+  #app-storage-dialog { width: min(580px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
+  .app-storage-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 8px; }
+  .app-storage-controls label { min-width: min(130px, 100%); max-width: 100%; flex: 1 1 auto; }
+  .app-storage-controls select { max-width: 100%; }
+  .app-storage-destination { margin-top: 8px; }
+  #app-storage-files { list-style: none; padding: 0; margin: 8px 0; max-height: 34dvh; overflow: auto; }
+  #app-storage-files li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px; }
+  #app-storage-files li button { min-width: 0; overflow-wrap: anywhere; text-align: left; }
+  #app-storage-files li span { flex-shrink: 0; }
+  #app-storage-files button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+  #app-storage-selected-name { overflow-wrap: anywhere; }
+  #app-storage-status:empty { display: none; }
   .welcome-page { width: 100%; height: 100%; max-width: none; max-height: none; inset: 0; margin: 0;
     border: 0; box-sizing: border-box; padding: 16px; background: var(--canvas); color: var(--ink); }
   .welcome-page[open] { display: grid; align-items: safe center; justify-items: center; }
@@ -574,7 +586,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.127</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.128</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -596,7 +608,7 @@
       <button id="quick-pdf" type="button" title="Export the active editor as PDF">Export PDF</button>
       <button id="quick-new" type="button" data-file-shortcut="btn-new-editor">New Workbook</button>
       <button id="quick-open" type="button" data-file-shortcut="btn-open-xlsx" title="Open an Excel workbook (.xlsx)">Open</button>
-      <button type="button" data-file-shortcut="btn-save" title="Save the workspace in this browser">Save</button>
+      <button type="button" data-file-shortcut="btn-save" title="Choose a save destination">Save</button>
       <button type="button" data-file-shortcut="btn-insert-image">Insert Image…</button>
     </div>
   </div>
@@ -629,10 +641,12 @@
           <button id="btn-open-document" data-office-command hidden title="Word (.docx), WordPad (.rtf), text (.txt), or Markdown (.md)">Open Document…</button>
           <button id="btn-open-pdf" data-pdf-command type="button">Open PDF…</button>
           <button id="file-open-image" data-image-command type="button" title="Replace the single image in the editor">Open Single Image…</button>
-          <button id="file-save-image" data-image-command type="button" class="file-shortcut" disabled>Save Image As… <span class="shortcut" aria-hidden="true">Ctrl+S</span></button>
+          <button id="file-open-app-storage" type="button">Open Saved Files…</button>
+          <button id="file-save-image-now" data-image-command type="button" class="file-shortcut" disabled>Save Image <span class="shortcut" aria-hidden="true">Ctrl+S</span></button>
+          <button id="file-save-image" data-image-command type="button" class="file-shortcut" disabled>Save Image As… <span class="shortcut" aria-hidden="true">Ctrl+Shift+S</span></button>
           <button id="btn-load" data-office-command>Open workspace</button>
-          <button id="btn-save" data-office-command class="file-shortcut" title="Save the workspace in this browser">Save <span class="shortcut" aria-hidden="true">This browser · Ctrl+S</span></button>
-          <button id="file-save-pdf" data-pdf-command type="button" class="file-shortcut" title="Save the PDF and its edits in this browser" disabled>Save PDF <span class="shortcut" aria-hidden="true">This browser · Ctrl+S</span></button>
+          <button id="btn-save" data-office-command class="file-shortcut">Save <span class="shortcut" aria-hidden="true">Ctrl+S</span></button>
+          <button id="file-save-pdf" data-pdf-command type="button" class="file-shortcut" disabled>Save PDF <span class="shortcut" aria-hidden="true">Ctrl+S</span></button>
           <button id="btn-save-as" data-office-command class="file-shortcut">Save As… <span class="shortcut" aria-hidden="true">Ctrl+Shift+S</span></button>
           <button id="file-save-pdf-as" data-pdf-command type="button" class="file-shortcut" disabled>Save PDF As… <span class="shortcut" aria-hidden="true">Ctrl+Shift+S</span></button>
           <button id="btn-print-file" type="button" class="file-shortcut">Print File… <span class="shortcut" aria-hidden="true">Ctrl+P</span></button>
@@ -1588,12 +1602,16 @@
   <button type="button" role="menuitem" data-edit="select-all" tabindex="-1"><span>Select all</span><span class="shortcut" aria-hidden="true">Ctrl+A</span></button>
 </div>
 
-<dialog id="local-save-dialog" class="clipboard-dialog" aria-labelledby="local-save-title" aria-describedby="local-save-location">
+<dialog id="local-save-dialog" class="clipboard-dialog" aria-labelledby="local-save-title">
   <h2 id="local-save-title">Save Workspace</h2>
   <form id="local-save-form">
     <label class="save-as-label" for="local-save-name">File name</label>
     <input class="save-as-input" id="local-save-name" type="text" maxlength="125" required>
-    <p id="local-save-location" class="save-location-note">Save location is this browser.</p>
+    <div data-save-destination>
+      <label class="save-as-label" for="local-save-location">Save location</label>
+      <select class="save-as-input" id="local-save-location" aria-describedby="local-save-location-note"></select>
+      <p id="local-save-location-note" class="save-location-note"></p>
+    </div>
     <p id="local-save-error" class="save-as-error" role="status" hidden></p>
     <div class="dialog-actions">
       <button id="local-save-cancel" type="button">Cancel</button>
@@ -1848,6 +1866,51 @@ Please report this to https://github.com/markedjs/marked.`,e){let r="<p>An error
 
 if(__exports != exports)module.exports = exports;return module.exports}));
 </script>
+<dialog id="app-storage-dialog" class="clipboard-dialog" aria-labelledby="app-storage-title">
+  <h2 id="app-storage-title">App Storage</h2>
+  <div class="app-storage-controls">
+    <label>Folder <select id="app-storage-folder" class="save-as-input"></select></label>
+    <button id="app-storage-new-folder" type="button">New Folder…</button>
+    <label>Storage limit
+      <select id="app-storage-limit" class="save-as-input">
+        <option value="50">50 MB</option>
+        <option value="100">100 MB</option>
+        <option value="250">250 MB</option>
+      </select>
+    </label>
+  </div>
+  <p id="app-storage-usage" role="status"></p>
+  <p id="app-storage-empty" hidden>No files in this folder.</p>
+  <ul id="app-storage-files" aria-label="Saved files"></ul>
+  <section id="app-storage-file-actions" aria-label="Selected file" hidden>
+    <p id="app-storage-selected-name"></p>
+    <div class="app-storage-controls">
+      <button id="app-storage-open" class="primary" type="button">Open</button>
+      <button id="app-storage-download" type="button">Download</button>
+      <button id="app-storage-rename" type="button">Rename…</button>
+      <button id="app-storage-delete" class="danger" type="button">Delete</button>
+    </div>
+    <div class="app-storage-controls">
+      <label>Destination folder <select id="app-storage-move-folder" class="save-as-input"></select></label>
+      <button id="app-storage-move" type="button">Move</button>
+    </div>
+  </section>
+  <p id="app-storage-status" class="save-as-error" role="status"></p>
+  <div class="dialog-actions"><button id="app-storage-close" type="button">Close</button></div>
+</dialog>
+
+<template id="app-storage-destination-template">
+  <div class="app-storage-destination" hidden>
+    <div class="app-storage-controls">
+      <label>App Storage folder <select class="save-as-input"></select></label>
+      <button type="button">New Folder…</button>
+    </div>
+    <p class="save-location-note" data-storage-usage role="status"></p>
+    <label><input type="checkbox"> Replace existing file</label>
+  </div>
+</template>
+
+<script src="./office-storage-v128.js"></script>
 <script>
 const DEFAULT_ROWS = 30;
 const DEFAULT_COLS = 14;
@@ -7766,8 +7829,7 @@ const saveAsFormats = {
 const fileInput = byId("file-input");
 const localSaveDialog = byId("local-save-dialog");
 const localSaveName = byId("local-save-name");
-const localSaveError = byId("local-save-error");
-let localSavePendingConfirmation = false;
+const localSaveDestination = setupSaveDestination(localSaveDialog, "local-save", () => "Download");
 const saveAsDialog = byId("save-as-dialog");
 const saveAsName = byId("save-as-name");
 const saveAsFormat = byId("save-as-format");
@@ -7815,6 +7877,12 @@ function workspaceJson(name = workspaceFilename) {
   return JSON.stringify(workspaceData(name));
 }
 
+function activeStorageTool() {
+  if (document.body.hasAttribute("data-image-tab")) return "image";
+  if (document.body.hasAttribute("data-pdf-tab")) return "pdf";
+  return currentMode;
+}
+
 function setupSaveDestination(dialog, prefix, getDownloadLabel, formatReady = () => true) {
   const choose = byId(prefix + "-location");
   const note = byId(prefix + "-location-note");
@@ -7823,16 +7891,45 @@ function setupSaveDestination(dialog, prefix, getDownloadLabel, formatReady = ()
   const region = choose.closest("[data-save-destination]");
   const submit = form.querySelector('[type="submit"]');
   const pickerAvailable = window.top === window && typeof window.showSaveFilePicker === "function";
-  choose.options[0].hidden = choose.options[0].disabled = !pickerAvailable;
+  choose.replaceChildren(
+    new Option("App Storage", "storage"),
+    new Option("Device folder", "file"),
+    new Option("Both", "both"),
+    new Option("Browser downloads", "download")
+  );
+  choose.options[1].hidden = choose.options[1].disabled = !pickerAvailable;
+  if (!pickerAvailable) choose.options[2].textContent = "Both (App Storage and browser downloads)";
+  const panel = byId("app-storage-destination-template").content.firstElementChild.cloneNode(true);
+  note.before(panel);
+  const folders = panel.querySelector("select");
+  const usage = panel.querySelector("[data-storage-usage]");
+  const addFolder = panel.querySelector("button");
+  const replace = panel.querySelector('input[type="checkbox"]');
   let busy = false;
+  let pending = false;
+  let ready = false;
+  let tool;
+  let request = 0;
+
+  const useStorage = () => ["storage", "both"].includes(choose.value);
 
   function update() {
     region.hidden = !formatReady();
-    submit.disabled = busy || region.hidden;
-    submit.textContent = busy ? "Saving…" : choose.value === "file" ? "Choose location…" : getDownloadLabel();
-    note.textContent = choose.value === "file"
-      ? "Choose the folder and confirm the file name in your system’s Save As window."
-      : "Uses your browser’s download settings. Turn on “Ask where to save each file” in your browser to choose a folder for downloads.";
+    panel.hidden = !useStorage();
+    submit.disabled = busy || region.hidden || (useStorage() && !ready);
+    addFolder.disabled = busy || pending || !ready;
+    submit.textContent = busy ? "Saving…" : choose.value === "download" ? getDownloadLabel() :
+      !useStorage() && pickerAvailable ? "Choose location…" : "Save";
+    if (choose.value === "both") {
+      note.textContent = pickerAvailable ? "Save a copy in App Storage and choose a device folder." :
+        "Save a copy in App Storage and start a browser download.";
+    } else if (choose.value === "file") {
+      note.textContent = "Choose the device folder and confirm the file name in the system Save As window.";
+    } else if (choose.value === "download") {
+      note.textContent = "Uses your browser’s download settings.";
+    } else {
+      note.textContent = "Save in " + officeStorage.toolLabels[tool] + " App Storage.";
+    }
   }
 
   function report(message) {
@@ -7840,65 +7937,135 @@ function setupSaveDestination(dialog, prefix, getDownloadLabel, formatReady = ()
     error.hidden = !message;
   }
 
-  function reset() {
-    choose.value = pickerAvailable ? "file" : "download";
-    report("");
+  async function loadFolders(preferred = officeStorage.lastFolder[tool]) {
+    const token = ++request;
+    pending = true;
+    ready = false;
     update();
+    try {
+      const state = await officeStorage.withTool(tool);
+      if (token !== request) return;
+      officeStorage.populateFolders(folders, state.records, preferred);
+      usage.textContent = officeStorage.usageText(state);
+      ready = true;
+    } catch (failure) {
+      if (token !== request) return;
+      usage.textContent = officeStorage.storageError(failure);
+    } finally {
+      if (token === request) {
+        pending = false;
+        update();
+      }
+    }
+  }
+
+  function reset() {
+    tool = activeStorageTool();
+    usage.textContent = "Loading folders…";
+    choose.value = "storage";
+    replace.checked = false;
+    report("");
+    void loadFolders();
   }
 
   choose.addEventListener("change", () => {
     report("");
+    if (useStorage() && !ready && !pending) void loadFolders();
     update();
   });
+  addFolder.onclick = async () => {
+    const token = request;
+    addFolder.disabled = true;
+    try {
+      const id = await officeStorage.createFolder(tool, folders.value);
+      if (id && token === request) await loadFolders(id);
+    } catch (failure) {
+      if (token === request) report(officeStorage.storageError(failure));
+    } finally {
+      if (token === request) update();
+    }
+  };
   dialog.addEventListener("cancel", event => {
     if (busy) event.preventDefault();
   });
 
-  async function save(name, mimeType, extension, description, serialize) {
-    if (busy) return null;
+  async function save(name, mimeType, extension, description, serialize, editablePdfState) {
+    if (busy || (useStorage() && !ready)) return null;
     report("");
+    const storage = useStorage();
+    const device = choose.value !== "storage";
+    const download = device && (choose.value === "download" || !pickerAvailable);
+    const folder = folders.value;
+    const overwrite = replace.checked;
     busy = true;
     for (const control of form.elements) control.disabled = true;
     update();
 
     try {
-      if (choose.value === "download") {
-        downloadFile(name, mimeType, await serialize(name));
-        return { name, downloaded: true };
-      }
-
       let handle;
-      try {
-        handle = await window.showSaveFilePicker({
-          id: "office-lite-save",
-          suggestedName: name,
-          types: [{ description, accept: { [mimeType.split(";")[0]]: [extension] } }],
-          excludeAcceptAllOption: true
-        });
-      } catch (failure) {
-        if (failure?.name === "AbortError") return null;
-        if (["SecurityError", "NotAllowedError"].includes(failure?.name)) {
-          choose.value = "download";
-          report("The system Save As window is unavailable here. You can choose Download to use your browser’s download settings.");
-          return null;
+      if (device && !download) {
+        try {
+          handle = await window.showSaveFilePicker({
+            id: "office-lite-save-" + tool,
+            suggestedName: name,
+            types: [{ description, accept: { [mimeType.split(";")[0]]: [extension] } }],
+            excludeAcceptAllOption: true
+          });
+        } catch (failure) {
+          if (failure?.name === "AbortError") return null;
+          if (["SecurityError", "NotAllowedError"].includes(failure?.name)) {
+            choose.value = storage ? "storage" : "download";
+            report("The system Save As window is unavailable here. Choose Browser downloads or App Storage.");
+            return null;
+          }
+          throw failure;
         }
-        throw failure;
+        name = handle.name;
       }
-
-      const content = await serialize(handle.name);
+      const content = await serialize(name);
       const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
-      const writable = await handle.createWritable();
-      try {
-        await writable.write(blob);
-        await writable.close();
-      } catch (failure) {
-        await writable.abort().catch(() => {});
-        throw failure;
+      const destinations = [];
+      if (storage) destinations.push({
+        label: "App Storage", value: "storage",
+        write: () => officeStorage.putFile(tool, folder, name, blob, editablePdfState, overwrite)
+      });
+      if (device) destinations.push({
+        label: download ? "Browser downloads" : "Device folder",
+        value: download ? "download" : "file",
+        write: async () => {
+          if (download) {
+            downloadFile(name, mimeType, blob);
+            return;
+          }
+          const writable = await handle.createWritable();
+          try {
+            await writable.write(blob);
+            await writable.close();
+          } catch (failure) {
+            await writable.abort().catch(() => {});
+            throw failure;
+          }
+        }
+      });
+      const results = await Promise.allSettled(destinations.map(destination => destination.write()));
+      const success = destinations.filter((_, index) => results[index].status === "fulfilled");
+      const failures = destinations.flatMap(({ label, value }, index) => {
+        const result = results[index];
+        if (result.status === "fulfilled") return [];
+        return [{ label, value, explanation: value === "storage" ? officeStorage.storageError(result.reason) : "Could not write the file." }];
+      });
+      if (success.some(destination => destination.value === "storage")) officeStorage.lastFolder[tool] = folder;
+      const message = success.map(({ label, value }) => value === "download" ? "Download started for " + name :
+        "Saved " + name + " to " + label).join(". ") + ".";
+      if (failures.length) {
+        const failureDetails = failures.map(({ label, explanation }) => label + " — " + explanation).join(" ");
+        if (success.length) choose.value = failures[0].value;
+        report((success.length ? message + " " : "") + failureDetails);
+        return null;
       }
-      return { name: handle.name, downloaded: false };
+      return { name, message };
     } catch (failure) {
-      report(failure?.name === "EncryptedPDFError"
-        ? "This PDF is encrypted and its edited copy could not be saved."
+      report(failure?.name === "EncryptedPDFError" ? "This PDF is encrypted and its edited copy could not be saved."
         : "Could not save this file. Try again or choose a different save location.");
       return null;
     } finally {
@@ -7916,7 +8083,7 @@ function showSaveAsDialog(format = "") {
   commitOpenCell();
   const currentName = editorFileNames[currentMode] || defaultEditorFileNames[currentMode];
   saveAsName.value = currentName.replace(/\.(?:json|xlsx|docx|rtf|txt|md|markdown)$/i, "").slice(0, 120);
-  saveAsFormat.value = format;
+  saveAsFormat.value = format || currentMode;
   saveAsName.setCustomValidity("");
   workspaceSaveDestination.reset();
   saveAsDialog.showModal();
@@ -7926,74 +8093,85 @@ function showSaveAsDialog(format = "") {
 
 function showLocalSaveDialog() {
   if (fileActionBusy || document.querySelector("dialog[open]")) return;
-  const isPdf = document.body.hasAttribute("data-pdf-tab");
+  const isPdf = activeStorageTool() === "pdf";
   if (isPdf && (!pdfSession || pdfLoadInProgress || pdfBusy || !finishPdfInlineEntry(true))) return;
   if (!isPdf) commitOpenCell();
 
   fileMenu.open = markdownMenu.open = false;
-  byId("local-save-title").textContent = isPdf ? "Save PDF" : "Save Workspace";
-  const name = isPdf ? pdfSession.name :
-    editorFileNames[currentMode] ? workspaceFilename : defaultEditorFileNames[currentMode] + ".json";
-  const extension = isPdf ? ".pdf" : ".json";
+  byId("local-save-title").textContent = isPdf ? "Save PDF" : currentMode === "excel" ? "Save Spreadsheet" : "Save Document";
+  const extension = isPdf ? ".pdf" : saveAsFormats[currentMode].extension;
+  const source = isPdf ? pdfSession.name : editorFileNames[currentMode] || defaultEditorFileNames[currentMode];
+  const stem = source.replace(/\.(?:json|xlsx|docx|rtf|txt|md|markdown|pdf)$/i, "").slice(0, 120);
+  const name = cleanOfficeFilename(stem, extension) || "OfficeLite" + extension;
   localSaveName.value = name;
   localSaveName.setCustomValidity("");
-  localSaveError.hidden = true;
+  localSaveDestination.reset();
   localSaveDialog.showModal();
   localSaveName.focus();
-  localSaveName.setSelectionRange(0, name.toLowerCase().endsWith(extension) ? name.length - extension.length : name.length);
+  localSaveName.setSelectionRange(0, name.length - extension.length);
 }
 
-function saveWorkspace(name) {
+function markOfficeFileSaved(name) {
   hideSheetCopyOutline();
-  const previousFileName = editorFileNames[currentMode];
-  if (name !== workspaceFilename || !previousFileName) editorFileNames[currentMode] = name;
-  if (!saveLocal(true, name)) {
-    editorFileNames[currentMode] = previousFileName;
-    return false;
-  }
-  setWorkspaceFilename(name);
+  editorFileNames[currentMode] = name;
   refreshCurrentFileName();
-  setStatus("Workspace saved in this browser.");
-  return true;
+  saveLocal(true);
+}
+
+function pdfStorageState(session) {
+  if (!session.notes.length) return undefined;
+  return { bytes: session.bytes, notes: session.notes, page: session.page, zoom: session.zoom,
+    scrollTop: session.scrollTop, scrollLeft: session.scrollLeft };
 }
 
 byId("btn-save").onclick = showLocalSaveDialog;
 byId("local-save-cancel").onclick = () => localSaveDialog.close();
-localSaveDialog.addEventListener("cancel", event => {
-  if (localSavePendingConfirmation) event.preventDefault();
-});
 localSaveName.addEventListener("input", () => {
   localSaveName.setCustomValidity("");
-  localSaveError.hidden = true;
+  localSaveDestination.report("");
 });
+
 byId("local-save-form").onsubmit = async event => {
   event.preventDefault();
-  if (localSavePendingConfirmation) return;
-  const isPdf = document.body.hasAttribute("data-pdf-tab");
-  const currentName = isPdf ? pdfSession.name : workspaceFilename;
-  const proposedName = localSaveName.value;
-  const name = proposedName === currentName ? currentName : cleanOfficeFilename(proposedName, isPdf ? ".pdf" : ".json");
+  if (fileActionBusy || pdfBusy) return;
+  const isPdf = activeStorageTool() === "pdf";
+  const format = isPdf ? pdfSaveFormats.pdf : saveAsFormats[currentMode];
+  const { extension, mimeType } = format;
+  const name = cleanOfficeFilename(localSaveName.value, extension);
   if (!name) {
-    localSaveName.setCustomValidity("Enter a file name using up to 120 characters. Avoid slashes and reserved filename characters.");
+    localSaveName.setCustomValidity("Enter a valid file name using up to 120 characters.");
     localSaveName.reportValidity();
     return;
   }
-
-  const controls = Array.from(event.currentTarget.elements);
-  localSavePendingConfirmation = true;
-  localSaveError.hidden = true;
-  for (const control of controls) control.disabled = true;
-  try {
-    const saved = isPdf ? await savePdfLocally(name) : saveWorkspace(name);
-    if (saved) localSaveDialog.close();
-    else {
-      localSaveError.textContent = "Could not save in this browser. You can use Save As to keep a file copy.";
-      localSaveError.hidden = false;
+  if (isPdf) {
+    const previousMessage = pdfMessage.textContent;
+    const saved = await runPdfEdit("Saving PDF…", "Could not save this PDF.", async session => {
+      const result = await localSaveDestination.save(name, mimeType, extension, format.description,
+        () => buildPdfDownload(session), pdfStorageState(session));
+      if (!result) {
+        pdfMessage.textContent = previousMessage;
+        return;
+      }
+      localSaveDialog.close();
+      return result;
+    });
+    if (saved) {
+      const recovered = await savePdfLocally(saved.name);
+      pdfMessage.textContent = saved.message + (recovered ? "" : " The recovery copy could not be updated.");
     }
+    return;
+  }
+
+  setFileActionBusy(true);
+  try {
+    const result = await localSaveDestination.save(name, mimeType, extension,
+      currentMode === "excel" ? "Excel workbook" : "Word document", format.data);
+    if (!result) return;
+    markOfficeFileSaved(result.name);
+    localSaveDialog.close();
+    setStatus(result.message);
   } finally {
-    localSavePendingConfirmation = false;
-    for (const control of controls) control.disabled = false;
-    if (localSaveDialog.open) localSaveName.focus();
+    setFileActionBusy(false);
   }
 };
 
@@ -8027,7 +8205,7 @@ byId("save-as-form").addEventListener("submit", async event => {
     }
     hideSheetCopyOutline();
     saveAsDialog.close();
-    setStatus((result.downloaded ? "Downloaded " : "Saved ") + result.name + ".");
+    setStatus(result.message);
   } finally {
     setFileActionBusy(false);
   }
@@ -8036,11 +8214,36 @@ byId("save-as-form").addEventListener("submit", async event => {
 document.addEventListener("keydown", event => {
   if (event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
   event.preventDefault();
-  if (document.body.hasAttribute("data-image-tab")) officeImage.saveAs();
+  if (document.body.hasAttribute("data-image-tab")) officeImage.saveAs(!event.shiftKey);
   else if (!event.shiftKey) showLocalSaveDialog();
   else if (document.body.hasAttribute("data-pdf-tab")) showPdfSaveAs();
   else showSaveAsDialog();
 });
+
+async function openAppStorageFile(file, tool, state) {
+  if (fileActionBusy || pdfBusy || pdfLoadInProgress) return;
+  const extension = file.name.split(".").pop().toLowerCase();
+  if (extension === "xlsx") await openExcelFile(file);
+  else if (extension === "docx") {
+    switchMode("word", false);
+    await openDocumentFile(file);
+  } else if (extension === "json" || extension === "md") {
+    setFileActionBusy(true);
+    try {
+      if (extension === "json") await openWorkspaceFile(file);
+      else await openMarkdownFile(file, tool);
+    } finally {
+      setFileActionBusy(false);
+    }
+  } else if (tool === "image") await officeImage.openFile(file);
+  else if (tool === "pdf" && extension === "pdf") await openOfficePdfFile(file, state);
+}
+
+byId("file-open-app-storage").onclick = () => {
+  if (fileActionBusy || pdfBusy || pdfLoadInProgress || document.querySelector("dialog[open]")) return;
+  fileMenu.open = false;
+  void officeStorage.openManager(activeStorageTool());
+};
 
 async function openWorkspaceFile(file) {
   let workspace;
@@ -9864,6 +10067,10 @@ byId("btn-open-xlsx").onclick = () => {
 excelFileInput.onchange = async () => {
   const file = excelFileInput.files[0];
   excelFileInput.value = "";
+  await openExcelFile(file);
+};
+
+async function openExcelFile(file) {
   if (!file || fileActionBusy) return;
   commitOpenCell();
   setFileActionBusy(true);
@@ -9897,8 +10104,7 @@ excelFileInput.onchange = async () => {
   } finally {
     setFileActionBusy(false);
   }
-};
-
+}
 
 function documentTextHtml(text) {
   const container = document.createElement("div");
@@ -10212,6 +10418,10 @@ byId("btn-open-document").onclick = () => {
 openDocumentInput.onchange = async () => {
   const file = openDocumentInput.files[0];
   openDocumentInput.value = "";
+  await openDocumentFile(file);
+};
+
+async function openDocumentFile(file) {
   if (!file || fileActionBusy) return;
   setFileActionBusy(true);
   try {
@@ -10251,7 +10461,7 @@ openDocumentInput.onchange = async () => {
   } finally {
     setFileActionBusy(false);
   }
-};
+}
 
 function wordColor(color) {
   const match = color.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
@@ -11963,8 +12173,12 @@ byId("btn-edit-pdf").onclick = () => viewOrEditPdf(true);
 pdfInput.onchange = async () => {
   const file = pdfInput.files[0];
   pdfInput.value = "";
+  await openOfficePdfFile(file, undefined, pdfOpeningForEdit);
+};
+
+async function openOfficePdfFile(file, state, edit = false) {
   if (fileActionBusy || pdfBusy || pdfLoadInProgress || !file) return;
-  if (file.size > 50 * 1024 * 1024) {
+  if ((state?.bytes.byteLength ?? file.size) > 50 * 1024 * 1024) {
     pdfMessage.textContent = "Choose a PDF smaller than 50 MB.";
     return;
   }
@@ -11973,14 +12187,14 @@ pdfInput.onchange = async () => {
   pdfLoadInProgress = true;
   refreshPdfControls();
   try {
-    await loadPdfSession(await file.arrayBuffer(), file.name, pdfOpeningForEdit);
+    await loadPdfSession(state?.bytes ?? await file.arrayBuffer(), file.name, edit, state);
   } catch {
     pdfMessage.textContent = "Could not read this PDF file.";
   } finally {
     pdfLoadInProgress = false;
     refreshPdfControls();
   }
-};
+}
 
 function openOfficePdfTask(engine, bytes) {
   return engine.getDocument({
@@ -14589,7 +14803,7 @@ byId("pdf-save-as-form").onsubmit = event => {
       } finally {
         pdfSaveAsProgress.hidden = true;
       }
-    });
+    }, !word ? pdfStorageState(session) : undefined);
     if (!result) {
       pdfMessage.textContent = previousMessage;
       return;
@@ -14600,7 +14814,7 @@ byId("pdf-save-as-form").onsubmit = event => {
       refreshCurrentFileName();
     }
     pdfSaveAsDialog.close();
-    pdfMessage.textContent = (result.downloaded ? "Downloaded " : "Saved ") + result.name + ".";
+    pdfMessage.textContent = result.message;
   });
 };
 
@@ -15097,7 +15311,7 @@ restorePdfTabPreference();
   }, { once: true });
 })();
 </script>
-<script src="./image-editor-v126.js?v=127"></script>
-<script src="./image-room-v126.js"></script>
+<script src="./image-editor-v126.js?v=128"></script>
+<script src="./image-room-v126.js?v=128"></script>
 </body>
 </html>
