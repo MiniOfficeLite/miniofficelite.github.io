@@ -1006,6 +1006,7 @@ const officeImageRoom = (() => {
     dismissActions();
     void prepare("Freezing the layout…", async () => {
       frozenPage = await roomSnapshot();
+      officeAutoSave.image(frozenPage.file);
     });
   };
 

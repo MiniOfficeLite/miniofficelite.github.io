@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v128-1">
+<meta name="office-lite-build" content="v129-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -300,7 +300,9 @@
   :root[data-theme="dark"] :is(#btn-mode-pdf, #pdf-dialog) { --tool-background: #432e5d; --tool-ink: #ead3ff; }
   :root[data-theme="dark"] #pdf-dialog[data-editing] { --tool-background: #533a1b; --tool-ink: #ffe1a6; }
   .save-state { max-width: 100%; color: var(--quiet); font-size: 12px; }
-  .save-state[data-error="true"] { color: var(--danger); }
+  .save-state[data-error="true"], #app-autosave-status[data-error] { color: var(--danger); }
+  #app-storage-shortcut { color: var(--quiet); }
+  #app-storage-shortcut[data-has-files], #app-autosave[aria-pressed="true"] { color: var(--accent); background: var(--canvas); border-color: var(--accent); }
   .menu { position: relative; }
   summary { display: flex; align-items: center; gap: 7px; list-style: none; }
   summary::-webkit-details-marker { display: none; }
@@ -586,7 +588,7 @@
   <div class="brand">
     <img class="brand-mark" src="./app-logo.png?v=93" width="192" height="192" alt="">Office Lite
     <details id="version-menu" class="menu">
-      <summary id="app-version" class="brand-version" title="Updates and sharing">V.128</summary>
+      <summary id="app-version" class="brand-version" title="Updates and sharing">V.129</summary>
       <div class="menu-panel">
         <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
         <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -613,7 +615,10 @@
     </div>
   </div>
   <div class="actions">
-    <span id="save-state" class="save-state" role="status">Ready</span>
+    <button id="app-autosave" type="button" aria-pressed="true">AutoSave</button>
+    <span id="app-autosave-status" class="save-state" role="status" hidden></span>
+    <button id="app-storage-shortcut" type="button" aria-haspopup="dialog" aria-controls="app-storage-dialog">App Storage</button>
+    <span id="save-state" class="save-state" role="status" hidden></span>
     <select id="app-theme" aria-label="Background theme" title="Background theme">
       <option value="light">Light theme</option>
       <option value="dark">Dark theme</option>
@@ -1910,7 +1915,8 @@ if(__exports != exports)module.exports = exports;return module.exports}));
   </div>
 </template>
 
-<script src="./office-storage-v128.js"></script>
+<script src="./office-storage-v128.js?v=129"></script>
+<script src="./office-autosave-v129.js"></script>
 <script>
 const DEFAULT_ROWS = 30;
 const DEFAULT_COLS = 14;
@@ -2546,8 +2552,7 @@ function workspaceData(filename = workspaceFilename) {
 function showSaveState(text, error = false) {
   if (saveState.textContent !== text) saveState.textContent = text;
   saveState.dataset.error = String(error);
-  if (text === "Saved locally") saveState.title = "Your workspace is saved in this browser.";
-  else saveState.removeAttribute("title");
+  saveState.hidden = !error;
 }
 
 function restoreLocal() {
@@ -2580,21 +2585,24 @@ function restoreLocal() {
     restoreSheetHistory(parsed);
     setWorkspaceFilename(workspace.filename);
     savedLocalPayload = payload;
-    showSaveState("Saved locally");
+    showSaveState("Browser copy saved");
 
-    const pending = parsed.pendingCell;
-    const cell = typeof pending?.id === "string" ? parseId(pending.id) : null;
-    if (cell && cell.r >= 1 && cell.r <= rows && cell.c >= 0 && cell.c < cols &&
-        (mergeOwners.get(pending.id) ?? pending.id) === pending.id && !isProtectedCell(pending.id) &&
-        typeof pending.value === "string" && pending.value.length <= MAX_CELL_TEXT) {
-      writeCell(pending.id, pending.value);
-      updateSelection();
-      refreshGrid();
-      if (!saveSheetChange()) saveLocal();
-    }
+    restorePendingCell(parsed.pendingCell);
   } catch {
     showSaveState("Could not restore", true);
     setStatus("Open a workspace backup to recover saved work.");
+  }
+}
+
+function restorePendingCell(pending) {
+  const cell = typeof pending?.id === "string" ? parseId(pending.id) : null;
+  if (cell && cell.r >= 1 && cell.r <= rows && cell.c >= 0 && cell.c < cols &&
+      (mergeOwners.get(pending.id) ?? pending.id) === pending.id && !isProtectedCell(pending.id) &&
+      typeof pending.value === "string" && pending.value.length <= MAX_CELL_TEXT) {
+    writeCell(pending.id, pending.value);
+    updateSelection();
+    refreshGrid();
+    if (!saveSheetChange()) saveLocal();
   }
 }
 
@@ -2605,13 +2613,14 @@ function saveLocal(force = false, name = workspaceFilename) {
     const pending = cellEditor ? { id: cellEditor.id, value: cellEditor.input.value } : formulaBarDraft;
     if (pending && pending.value !== (sheetData[pending.id] ?? "")) workspace.pendingCell = pending;
     const payload = JSON.stringify(workspace);
+    if (payload !== savedLocalPayload) officeAutoSave.captureWorkspace(workspace);
     if (force || payload !== savedLocalPayload) {
       localStorage.setItem(WORKSPACE_KEY, payload);
       savedLocalPayload = payload;
     }
     storeSheetHistory();
     localSavePending = false;
-    showSaveState("Saved locally");
+    showSaveState("Browser copy saved");
     return true;
   } catch {
     showSaveState("Changes unsaved", true);
@@ -2649,6 +2658,8 @@ function switchMode(mode, persist = true) {
   if (document.body.hasAttribute("data-image-tab")) officeImage.leave();
   if (mode !== "excel" && sheetSizeDialog.open) closeSheetSize(false);
   currentMode = mode;
+  officeAutoSave.refresh();
+  officeStorage.refreshShortcut();
   refreshCurrentFileName();
   const newLabel = mode === "excel" ? "New Workbook" : "New Document";
   byId("btn-new-editor").textContent = byId("quick-new").textContent = newLabel;
@@ -8220,6 +8231,55 @@ document.addEventListener("keydown", event => {
   else showSaveAsDialog();
 });
 
+async function openOfficeAutoSaveDraft(file, tool, state) {
+  if (tool !== "excel" && tool !== "word") {
+    await openAppStorageFile(file, tool, state);
+    return;
+  }
+  if (fileActionBusy || pdfBusy) return;
+  if ((tool === "word" ? documentHasContent() : sheetHasContent() || workbookSheets) &&
+      !confirm("Replace the current " + (tool === "word" ? "document" : "spreadsheet") + " with the AutoSave draft?")) return;
+
+  setFileActionBusy(true);
+  try {
+    const parsed = JSON.parse(await file.text());
+    const recovered = readWorkspace(parsed);
+    if (tool === "word") {
+      switchMode("word", false);
+      loadDocumentHtml(recovered.wordHtml);
+      editorFileNames.word = recovered.editorFileNames?.word || "";
+    } else {
+      applyWorkspace({ ...recovered, wordHtml: docPage.innerHTML, mode: "excel", viewZoom,
+        editorFileNames: { excel: recovered.editorFileNames?.excel || "", word: editorFileNames.word } });
+      restorePendingCell(parsed.pendingCell);
+    }
+    refreshCurrentFileName();
+    saveLocal();
+    setStatus("Restored the AutoSave draft.");
+  } catch {
+    setStatus("Could not open this AutoSave draft.");
+  } finally {
+    setFileActionBusy(false);
+  }
+}
+
+async function downloadOfficeAutoSaveDraft({ blob, name, state, tool }) {
+  if (tool !== "pdf" || !state?.notes?.length) {
+    downloadFile(name, blob.type, blob);
+    return;
+  }
+  const bytes = await blob.arrayBuffer();
+  const engine = await loadPdfEngine();
+  const task = openOfficePdfTask(engine, bytes);
+  try {
+    const doc = await task.promise;
+    const edited = await buildPdfDownload({ bytes, doc, notes: state.notes });
+    downloadFile(name, blob.type, edited);
+  } finally {
+    await task.destroy();
+  }
+}
+
 async function openAppStorageFile(file, tool, state) {
   if (fileActionBusy || pdfBusy || pdfLoadInProgress) return;
   const extension = file.name.split(".").pop().toLowerCase();
@@ -8239,7 +8299,7 @@ async function openAppStorageFile(file, tool, state) {
   else if (tool === "pdf" && extension === "pdf") await openOfficePdfFile(file, state);
 }
 
-byId("file-open-app-storage").onclick = () => {
+byId("app-storage-shortcut").onclick = byId("file-open-app-storage").onclick = () => {
   if (fileActionBusy || pdfBusy || pdfLoadInProgress || document.querySelector("dialog[open]")) return;
   fileMenu.open = false;
   void officeStorage.openManager(activeStorageTool());
@@ -12178,7 +12238,7 @@ pdfInput.onchange = async () => {
 
 async function openOfficePdfFile(file, state, edit = false) {
   if (fileActionBusy || pdfBusy || pdfLoadInProgress || !file) return;
-  if ((state?.bytes.byteLength ?? file.size) > 50 * 1024 * 1024) {
+  if ((state?.bytes?.byteLength ?? file.size) > 50 * 1024 * 1024) {
     pdfMessage.textContent = "Choose a PDF smaller than 50 MB.";
     return;
   }
@@ -12569,6 +12629,7 @@ function changePdfNotes(notes, message, page, retained = null) {
   if (pdfSession.undo.length > 100) pdfSession.undo.shift();
   pdfSession.redo.length = 0;
   pdfSession.notes = notes;
+  officeAutoSave.pdf(pdfSession);
   finishPdfText(message);
   if (retained) {
     pdfEditView = retained.view;
@@ -12589,6 +12650,7 @@ function stepPdfHistory(redo) {
   const to = redo ? pdfSession.undo : pdfSession.redo;
   to.push({ page: next.page, notes: pdfSession.notes });
   pdfSession.notes = next.notes;
+  officeAutoSave.pdf(pdfSession);
   if (next.page !== pdfSession.page) jumpToPdfPage(next.page);
   finishPdfText(redo ? "PDF edit redone." : "PDF edit undone.");
 }
@@ -14821,6 +14883,7 @@ byId("pdf-save-as-form").onsubmit = event => {
 buildGrid();
 renderWorkbookTabs();
 restoreLocal();
+officeAutoSave.start(workspaceData());
 updatePrintControl();
 restorePdfTabPreference();
 </script>
@@ -15311,7 +15374,7 @@ restorePdfTabPreference();
   }, { once: true });
 })();
 </script>
-<script src="./image-editor-v126.js?v=128"></script>
-<script src="./image-room-v126.js?v=128"></script>
+<script src="./image-editor-v126.js?v=129"></script>
+<script src="./image-room-v126.js?v=129"></script>
 </body>
 </html>
