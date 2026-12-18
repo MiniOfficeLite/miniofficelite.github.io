@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v135-1">
+<meta name="office-lite-build" content="v136-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -579,6 +579,10 @@
   #doc-cell-size { width: 91px; }
   #doc-page td, #doc-page th { vertical-align: middle; }
   #doc-page table[data-doc-sized] { table-layout: fixed; max-width: none; }
+  #doc-page[data-doc-resize-axis="column"], #doc-page[data-doc-resize-axis="column"] * { cursor: col-resize !important; }
+  #doc-page[data-doc-resize-axis="row"], #doc-page[data-doc-resize-axis="row"] * { cursor: row-resize !important; }
+  #doc-table-resize-guide { position: fixed; pointer-events: none; background: var(--accent); z-index: 30; }
+  #doc-table-resize-guide[hidden], body:is([data-pdf-tab], [data-image-tab]) #doc-table-resize-guide { display: none; }
   #doc-page [data-doc-nowrap], #doc-page [data-doc-fit] { white-space: nowrap; overflow: hidden; overflow-wrap: normal; }
   #doc-page [data-doc-ink="light"] { color: #fff; }
   #doc-page [data-doc-ink="dark"] { color: #111; }
@@ -658,7 +662,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.135</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.136</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1050,6 +1054,7 @@
   </div>
   <span id="workbook-protection" class="workbook-protection"></span>
 </div>
+<div id="doc-table-resize-guide" aria-hidden="true" hidden></div>
 <div id="word-wrap" role="tabpanel" aria-labelledby="btn-mode-word" hidden>
   <div id="doc-page" contenteditable="true" role="textbox" aria-label="Document text" aria-multiline="true"><p><br></p></div>
 </div>
@@ -2827,6 +2832,10 @@ function switchMode(mode, persist = true) {
   if (document.body.hasAttribute("data-pdf-tab")) leavePdfTab();
   if (document.body.hasAttribute("data-image-tab")) officeImage.leave();
   if (mode !== "excel" && sheetSizeDialog.open) closeSheetSize(false);
+  if (mode !== "word") {
+    finishDocumentDragSize(false);
+    showDocumentResizeGuide(null);
+  }
   currentMode = mode;
   byId("production-open").hidden = mode !== "excel";
   productionLinks.render();
@@ -7616,17 +7625,24 @@ function applyDocumentSize(table, axis, bounds, value, widths) {
   }
 }
 
+function captureDocumentSizePreview(table, layout, axis) {
+  return {
+    table, axis, heights: layout.rows.map(row => row.style.height),
+    columnWidths: measuredDocumentColumnWidths(table, layout),
+    columnGroups: [...table.querySelectorAll(":scope > colgroup")].map(group => group.cloneNode(true)),
+    tableWidth: table.style.width, sized: table.hasAttribute("data-doc-sized")
+  };
+}
+
 function openDocumentCellSize(axis, whole = false) {
   withSelectedDocumentCells((table, layout, bounds) => {
-    const columnWidths = measuredDocumentColumnWidths(table, layout);
-    const heights = layout.rows.map(row => row.style.height);
+    const preview = captureDocumentSizePreview(table, layout, axis);
+    const { columnWidths } = preview;
     if (whole) bounds = { row: 0, endRow: layout.rows.length, column: 0, endColumn: layout.width };
     const current = axis === "column" ? columnWidths.slice(bounds.column, bounds.endColumn)
       : layout.rows.slice(bounds.row, bounds.endRow).map(item => clampDimension("row", item.offsetHeight));
     const { label, min, max } = dimensionLimits[axis];
-    docCellSizeRequest = { table, axis, bounds, heights, columnWidths, whole, current,
-      columnGroups: [...table.querySelectorAll(":scope > colgroup")].map(group => group.cloneNode(true)),
-      tableWidth: table.style.width, sized: table.hasAttribute("data-doc-sized"), value: null };
+    docCellSizeRequest = { ...preview, bounds, whole, current, value: null };
     const first = axis === "row" ? bounds.row + 1 : colToName(bounds.column);
     const last = axis === "row" ? bounds.endRow : colToName(bounds.endColumn - 1);
     byId("doc-cell-size-title").textContent = whole ? (axis === "row" ? "Table height" : "Table width") : label;
@@ -7693,6 +7709,177 @@ byId("doc-cell-size-form").addEventListener("submit", event => {
 });
 byId("doc-cell-size-cancel").onclick = () => docCellSizeDialog.close();
 docCellSizeDialog.addEventListener("close", () => finishDocumentSize(false));
+
+// Resize visible table boundaries without intercepting ordinary text selection inside cells.
+const docTableResizeGuide = byId("doc-table-resize-guide");
+let docTableResize = null;
+let suppressDocumentResizeClick = false;
+
+function documentResizeHit(event) {
+  if (fileActionBusy || currentMode !== "word" || document.querySelector("dialog[open]")) return null;
+  let table = event.target.closest?.("table");
+  let cell = event.target.closest?.("td, th");
+  if (!cell || cell.closest("table") !== table) {
+    const offsets = [[-3, 0], [3, 0], [0, -3], [0, 3]];
+    for (const [dx, dy] of offsets) {
+      const nearby = document.elementFromPoint(event.clientX + dx, event.clientY + dy)?.closest("td, th");
+      if (!nearby || !docPage.contains(nearby) || table && nearby.closest("table") !== table) continue;
+      cell = nearby;
+      table = cell.closest("table");
+      break;
+    }
+  }
+  if (!cell || !table || !docPage.contains(table) || cell.closest("table") !== table) return null;
+  const rect = cell.getBoundingClientRect();
+  const zone = 4;
+  const candidates = [
+    { axis: "column", side: "right", distance: Math.abs(event.clientX - rect.right) },
+    { axis: "column", side: "left", distance: Math.abs(event.clientX - rect.left) },
+    { axis: "row", side: "bottom", distance: Math.abs(event.clientY - rect.bottom) },
+    { axis: "row", side: "top", distance: Math.abs(event.clientY - rect.top) }
+  ].filter(candidate => candidate.distance <= zone).sort((a, b) => a.distance - b.distance);
+  if (!candidates.length) return null;
+  let layout;
+  try { layout = documentTableLayout(table); }
+  catch { return null; }
+  const entry = layout.cells.find(item => item.node === cell);
+  if (!entry) return null;
+  for (const candidate of candidates) {
+    const index = candidate.axis === "column" ?
+      (candidate.side === "left" ? entry.column - 1 : entry.column + entry.width - 1) :
+      (candidate.side === "top" ? entry.row - 1 : entry.row + entry.height - 1);
+    if (index >= 0) return { table, cell, layout, entry, index, ...candidate };
+  }
+  return null;
+}
+
+function showDocumentResizeGuide(hit) {
+  if (!hit || !docPage.contains(hit.cell)) {
+    delete docPage.dataset.docResizeAxis;
+    docTableResizeGuide.hidden = true;
+    return;
+  }
+  docPage.dataset.docResizeAxis = hit.axis;
+  const rect = hit.cell.getBoundingClientRect();
+  const column = hit.axis === "column";
+  Object.assign(docTableResizeGuide.style, {
+    left: (column ? rect[hit.side] - 1 : rect.left) + "px",
+    top: (column ? rect.top : rect[hit.side] - 1) + "px",
+    width: (column ? 2 : rect.width) + "px",
+    height: (column ? rect.height : 2) + "px"
+  });
+  docTableResizeGuide.hidden = false;
+}
+
+function updateDocumentDragSize(event) {
+  const request = docTableResize;
+  if (!request || !docPage.contains(request.table)) return;
+  const position = request.axis === "column" ? event.clientX : event.clientY;
+  const delta = (position - request.start) / request.zoom;
+  if (!request.changed && Math.abs(delta) < 2) return;
+  const size = clampDimension(request.axis, request.initial + delta);
+  if (size === request.value) return;
+  request.value = size;
+  request.previewed = true;
+  request.changed = size !== request.initial;
+  applyDocumentSize(request.table, request.axis, request.bounds, size, request.columnWidths);
+  updateDocumentTableTextLayout();
+  showDocumentResizeGuide(request.hit);
+  setStatus(dimensionLimits[request.axis].label + " · " + size + " px");
+}
+
+function finishDocumentDragSize(commit) {
+  const request = docTableResize;
+  if (!request) return;
+  docTableResize = null;
+  if (docPage.hasPointerCapture(request.pointerId)) docPage.releasePointerCapture(request.pointerId);
+  showDocumentResizeGuide(null);
+  if (!docPage.contains(request.table)) return;
+  if (!request.changed && request.value === request.initial) {
+    if (request.previewed) {
+      restoreDocumentSizePreview(request);
+      updateDocumentTableTextLayout();
+    }
+    if (commit) selectDocumentTableCell(request.hit.cell);
+    return;
+  }
+  const next = commit && request.changed ? request.table.cloneNode(true) : null;
+  restoreDocumentSizePreview(request);
+  if (next && replaceDocumentTable(request.table, next, request.focusRow, request.focusColumn)) {
+    setStatus(dimensionLimits[request.axis].label + " set to " + request.value + " px.");
+  } else {
+    updateDocumentTableTextLayout();
+    if (!commit) setStatus("Table resize cancelled.");
+  }
+}
+
+docPage.addEventListener("pointerdown", event => {
+  suppressDocumentResizeClick = false;
+  if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey ||
+      event.pointerType === "touch") return;
+  const hit = documentResizeHit(event);
+  if (!hit) return;
+  const { table, axis, index, layout, entry } = hit;
+  const preview = captureDocumentSizePreview(table, layout, axis);
+  const initial = axis === "column" ? preview.columnWidths[index] : clampDimension("row", layout.rows[index].offsetHeight);
+  if (!initial) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const bounds = axis === "column" ? { column: index, endColumn: index + 1 } : { row: index, endRow: index + 1 };
+  docTableResize = {
+    ...preview, hit, bounds, pointerId: event.pointerId,
+    start: axis === "column" ? event.clientX : event.clientY,
+    zoom: viewZoom.word / 100 || 1, initial, value: initial, changed: false, previewed: false,
+    focusRow: axis === "row" ? index : entry.row, focusColumn: axis === "column" ? index : entry.column
+  };
+  suppressDocumentResizeClick = true;
+  docPage.setPointerCapture(event.pointerId);
+  showDocumentResizeGuide(hit);
+}, true);
+
+docPage.addEventListener("pointermove", event => {
+  if (docTableResize) {
+    if (docTableResize.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    updateDocumentDragSize(event);
+    return;
+  }
+  showDocumentResizeGuide(event.buttons ? null : documentResizeHit(event));
+});
+docPage.addEventListener("pointerleave", () => {
+  if (!docTableResize) showDocumentResizeGuide(null);
+});
+docPage.addEventListener("pointerup", event => {
+  if (docTableResize?.pointerId !== event.pointerId) return;
+  event.preventDefault();
+  event.stopPropagation();
+  updateDocumentDragSize(event);
+  finishDocumentDragSize(true);
+}, true);
+for (const name of ["pointercancel", "lostpointercapture"]) {
+  docPage.addEventListener(name, event => {
+    if (docTableResize?.pointerId === event.pointerId) finishDocumentDragSize(false);
+  });
+}
+docPage.addEventListener("click", event => {
+  if (!suppressDocumentResizeClick) return;
+  suppressDocumentResizeClick = false;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !docTableResize) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  finishDocumentDragSize(false);
+}, true);
+window.addEventListener("blur", () => {
+  finishDocumentDragSize(false);
+  showDocumentResizeGuide(null);
+});
+byId("word-wrap").addEventListener("scroll", () => {
+  if (!docTableResize) showDocumentResizeGuide(null);
+});
 
 function documentNaturalCellWidth(cell) {
   const node = cell.node;
@@ -15875,7 +16062,7 @@ restorePdfTabPreference();
   }
 
   function hasOpenWork() {
-    return openWorkbooks.hasMultiple() || cellEditor || formulaBarDraft || document.activeElement?.isContentEditable ||
+    return openWorkbooks.hasMultiple() || docTableResize || cellEditor || formulaBarDraft || document.activeElement?.isContentEditable ||
       fileActionBusy || pdfSession || pdfLoadInProgress || activePrintFrame ||
       (typeof officeImage !== "undefined" && officeImage.currentFile()) ||
       (typeof officeImageRoom !== "undefined" && officeImageRoom.hasImages()) ||
