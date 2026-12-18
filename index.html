@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v134-1">
+<meta name="office-lite-build" content="v135-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -658,7 +658,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.134</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.135</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -964,6 +964,7 @@
   <select id="doc-cell-size" data-doc-cell-tool disabled aria-label="Cell size">
     <option value="" selected disabled hidden>Cell size</option>
     <option value="row">Row height…</option><option value="column">Column width…</option>
+    <option value="table-height">Table height…</option><option value="table-width">Table width…</option>
     <option value="auto-row">AutoFit row height</option><option value="auto-column">AutoFit column width</option>
   </select>
   <select id="doc-table-tools" aria-label="Document table tools" title="Click a cell, then Shift-click another to select a range of table cells">
@@ -1728,6 +1729,11 @@
   <button type="button" role="menuitem" data-edit="clear" tabindex="-1"><span id="edit-clear-label">Clear contents</span><span class="shortcut" aria-hidden="true">Delete</span></button>
   <button type="button" role="menuitem" data-edit="lock-cells" tabindex="-1" hidden>Lock Cells</button>
   <button type="button" role="menuitem" data-edit="unlock-cells" tabindex="-1" hidden>Unlock Cells</button>
+  <button type="button" role="menuitem" data-edit="edit-text" tabindex="-1" hidden>Edit document text</button>
+  <button type="button" role="menuitem" data-edit="edit-table" tabindex="-1" hidden>Edit table cells</button>
+  <button type="button" role="menuitem" data-edit="new-table" tabindex="-1" hidden>Insert table…</button>
+  <button type="button" role="menuitem" data-edit="table-height" tabindex="-1" hidden>Table height…</button>
+  <button type="button" role="menuitem" data-edit="table-width" tabindex="-1" hidden>Table width…</button>
   <button type="button" role="menuitem" data-edit="size-rows" tabindex="-1" hidden>Row height…</button>
   <button type="button" role="menuitem" data-edit="size-columns" tabindex="-1" hidden>Column width…</button>
   <button type="button" role="menuitem" data-edit="insert-row-above" tabindex="-1" hidden>Insert row above</button>
@@ -3059,9 +3065,36 @@ byId("doc-clear-highlight").onclick = () => execCmd("hiliteColor", "transparent"
 docPage.addEventListener("input", () => saveLocal());
 function pasteDocument(html, text) {
   resetDocumentTableSelection();
-  const cleaned = html ? sanitizeDocument(html) : "";
+  let cleaned = html ? sanitizeDocument(html) : "";
+  if (!cleaned && text?.includes("\t")) {
+    try {
+      const copied = readDocumentTableClipboard("", text);
+      if (copied?.width > 1) {
+        const table = document.createElement("table");
+        const body = table.createTBody();
+        for (const line of copied.values) {
+          const row = body.insertRow();
+          for (let column = 0; column < copied.width; column++) {
+            const cell = row.insertCell();
+            cell.textContent = line[column] || "";
+            if (!cell.textContent) cell.append(document.createElement("br"));
+          }
+        }
+        cleaned = table.outerHTML + "<p><br></p>";
+      }
+    } catch (error) {
+      setStatus(error.message);
+      return;
+    }
+  }
+  const existing = new Set(docPage.querySelectorAll("table"));
   if (cleaned) document.execCommand("insertHTML", false, cleaned);
   else if (text) document.execCommand("insertText", false, text);
+  const pastedTable = [...docPage.querySelectorAll("table")].find(table => !existing.has(table));
+  const cell = pastedTable?.rows[0]?.cells[0];
+  if (cell) selectDocumentTableCell(cell);
+  refreshDocumentTableTools();
+  updateDocumentTableTextLayout();
   saveLocal();
 }
 docPage.addEventListener("paste", event => {
@@ -3079,7 +3112,7 @@ docPage.addEventListener("paste", event => {
   const current = currentDocumentRangeClipboard(text, html);
   if (current) ({ text, html } = current);
   else documentCopyIsCurrent = false;
-  if (!html && !(target.docTable && text.includes("\t"))) return;
+  if (!html && !text.includes("\t")) return;
   event.preventDefault();
   pasteIntoEditor(target, text, html);
 });
@@ -6234,6 +6267,9 @@ function openEditMenu(x, y, target, trigger = null) {
   menuTarget = { ...target, trigger, scroller, scrollLeft: scroller.scrollLeft, scrollTop: scroller.scrollTop };
   const doc = target.mode === "word";
   const docTable = doc ? target.docTable : null;
+  const editingDocument = doc && trigger === editButton;
+  const tableContext = doc && (docTable || (editingDocument && documentTableForTools(target.range)));
+  const documentOnly = new Set(["edit-text", "edit-table", "new-table", "table-height", "table-width"]);
   const menuAxis = target.axis || selectionAxis;
   editMenu.setAttribute("aria-label", target.mode === "pdf" ? "PDF edit commands" : "Edit commands");
   for (const button of editMenu.querySelectorAll("button")) {
@@ -6260,6 +6296,17 @@ function openEditMenu(x, y, target, trigger = null) {
     button.hidden = !button.dataset.edit;
     if (button.hidden) continue;
     const action = button.dataset.edit;
+    if (documentOnly.has(action)) {
+      button.hidden = !doc || (!editingDocument && !["table-height", "table-width"].includes(action)) ||
+        (["edit-table", "table-height", "table-width"].includes(action) && !tableContext) ||
+        (action === "new-table" && Boolean(docTable));
+      button.disabled = false;
+      continue;
+    }
+    if (editingDocument && !/^(insert-|delete-|size-|select-(row|column|table)$)/.test(action)) {
+      button.hidden = true;
+      continue;
+    }
     if (action === "lock-cells" || action === "unlock-cells") {
       button.hidden = doc;
       button.disabled = !hasSheetSelection || Boolean(sheetDetails.protected) || fileActionBusy;
@@ -6281,18 +6328,18 @@ function openEditMenu(x, y, target, trigger = null) {
     if (action.startsWith("insert-")) {
       const choice = action.slice("insert-".length);
       const [axis] = choice.split("-");
-      button.hidden = doc ? !docTable : (["row", "column"].includes(menuAxis) && menuAxis !== axis);
+      button.hidden = doc ? !tableContext : (["row", "column"].includes(menuAxis) && menuAxis !== axis);
       if (!button.hidden) button.textContent = doc ? documentTableActionLabel(action) + "…" : insertAxisLabel(choice);
     }
     if (action.startsWith("delete-") || action.startsWith("size-")) {
       const axis = action.endsWith("-rows") ? "row" : "column";
-      button.hidden = doc ? !docTable : (["row", "column"].includes(menuAxis) && menuAxis !== axis);
+      button.hidden = doc ? !tableContext : (["row", "column"].includes(menuAxis) && menuAxis !== axis);
       if (!button.hidden && action.startsWith("delete-")) {
         button.textContent = doc ? documentTableActionLabel(action) : deleteAxisLabel(axis);
       }
     }
-    if (action === "select-table") button.hidden = !docTable;
-    if (action === "select-row" || action === "select-column") button.hidden = doc && !docTable;
+    if (action === "select-table") button.hidden = !tableContext;
+    if (action === "select-row" || action === "select-column") button.hidden = doc && !tableContext;
     const hasText = target.range && !target.range.collapsed;
     button.disabled = doc ? (action === "clear" && !docTable && !hasText) ||
       (["cut", "copy"].includes(action) && !hasText && docTable?.cell === docTable?.end) :
@@ -6641,7 +6688,18 @@ editMenu.addEventListener("click", event => {
     return;
   }
   const action = button.dataset.edit;
-  if (action === "link") showOfficeLinkDialog(target);
+  if (action === "edit-text") {
+    focusEditTarget(target);
+    setStatus("Click any document text to edit it.");
+  } else if (action === "edit-table") {
+    const table = documentTableForTools(target.range);
+    if (table?.cell) {
+      selectDocumentTableCell(table.cell);
+      setStatus("Edit the selected cell, or Shift-click to select a table range.");
+    }
+  } else if (action === "new-table") runDocumentTableAction("new");
+  else if (action === "table-height" || action === "table-width") openDocumentCellSize(action === "table-height" ? "row" : "column", true);
+  else if (action === "link") showOfficeLinkDialog(target);
   else if (action === "open-link") {
     const href = editTargetLink(target);
     if (href) window.open(href, "_blank", "noopener,noreferrer");
@@ -6691,6 +6749,7 @@ let docTableAnchor = null;
 let docTableEnd = null;
 let docTableBoundsOverride = null;
 let docTableRequest = null;
+let rememberedDocumentCell = null;
 
 function loadDocumentHtml(html) {
   resetDocumentTableSelection();
@@ -6701,6 +6760,7 @@ function loadDocumentHtml(html) {
   range.selectNodeContents(docPage);
   range.collapse(true);
   focusEditTarget({ mode: "word", range });
+  refreshDocumentTableTools(range);
 }
 
 function documentTableLayout(table) {
@@ -6737,15 +6797,34 @@ function activeDocumentTable(range = currentDocumentRange() || lastDocRange) {
   if (docTableEnd && docPage.contains(docTableEnd)) {
     return { table: docTableEnd.closest("table"), cell: docTableAnchor, end: docTableEnd, bounds: docTableBoundsOverride };
   }
-  const cell = range ? documentRangeElement(range).closest("td, th") : null;
+  const cell = range && docPage.contains(range.commonAncestorContainer) ? documentRangeElement(range).closest("td, th") : null;
   const table = cell?.closest("table");
   if (!table || !docPage.contains(table)) return null;
   const end = range.collapsed ? cell : documentRangeEndCell(range, table) || cell;
   return { table, cell, end };
 }
 
-function refreshDocumentTableTools(range) {
+function documentTableForTools(range) {
   const target = activeDocumentTable(range);
+  if (target) {
+    rememberedDocumentCell = target.cell;
+    return target;
+  }
+  const cell = rememberedDocumentCell && docPage.contains(rememberedDocumentCell) ?
+    rememberedDocumentCell : docPage.querySelector("table td, table th");
+  return cell ? { table: cell.closest("table"), cell, end: cell } : null;
+}
+
+function selectDocumentTableForTools() {
+  const target = activeDocumentTable();
+  if (target) return target;
+  const fallback = documentTableForTools();
+  if (fallback) selectDocumentTableCell(fallback.cell);
+  return fallback;
+}
+
+function refreshDocumentTableTools(range) {
+  const target = documentTableForTools(range);
   docTableAxisOptions.disabled = !target;
   for (const option of byId("doc-select-scope").options) {
     if (["row", "column", "table"].includes(option.value)) option.disabled = !target;
@@ -6762,7 +6841,7 @@ function resetDocumentTableSelection() {
 
 function selectDocumentTableCell(cell) {
   resetDocumentTableSelection();
-  docTableAnchor = cell;
+  docTableAnchor = rememberedDocumentCell = cell;
   const range = document.createRange();
   range.selectNodeContents(cell);
   range.collapse(true);
@@ -6865,7 +6944,7 @@ function selectDocumentScope(scope) {
     }
     const cells = cellsInDocumentBounds(layout, bounds);
     if (!cells.length) return;
-    focusEditTarget({ mode: "word", range });
+    focusEditTarget({ mode: "word", range: currentDocumentRange() || range });
     showDocumentTableSelection(layout, cells[0].node, cells.at(-1).node, bounds);
     refreshDocumentTableTools();
     setStatus("Selected " + (bounds.endRow - bounds.row) + " rows × " + (bounds.endColumn - bounds.column) + " columns.");
@@ -7060,7 +7139,7 @@ function openDocumentTableDialog(request) {
 }
 
 function runDocumentTableAction(action) {
-  const target = activeDocumentTable();
+  const target = action === "new" ? activeDocumentTable() : selectDocumentTableForTools();
   if (action === "new") {
     if (target) {
       setStatus("Place the cursor outside this table to insert a new table.");
@@ -7125,7 +7204,10 @@ const documentMergeAcross = documentMergeOptions.querySelector('[value="merge-ac
 const documentRotationMenu = byId("doc-rotation-select");
 
 function documentTablePixelValue(value, axis) {
-  return /^(?:0|[1-9]\d{0,4})(?:\.\d+)?px$/.test(value) ? clampDimension(axis, Number.parseFloat(value)) : 0;
+  const match = /^(?:0|[1-9]\d{0,4})(?:\.\d+)?(?:px|pt)?$/i.exec(value || "");
+  if (!match) return 0;
+  const numeric = Number.parseFloat(value) * (/pt$/i.test(value) ? pointsToPixels : 1);
+  return numeric > 0 ? clampDimension(axis, numeric) : 0;
 }
 
 function cleanDocumentBorder(value) {
@@ -7137,15 +7219,16 @@ function cleanDocumentBorder(value) {
 
 function preserveDocumentTableFormat(source, clean) {
   if (source.tagName === "COL") {
-    const width = documentTablePixelValue(source.style.width, "column");
+    const width = documentTablePixelValue(source.style.width || source.getAttribute("width"), "column");
     if (width) clean.style.width = width + "px";
+    if (source.span > 1) clean.span = Math.min(source.span, MAX_COLS);
   } else if (source.tagName === "TABLE") {
     if (source.hasAttribute("data-doc-sized") && /^\d{1,6}px$/.test(source.style.width)) {
       clean.setAttribute("data-doc-sized", "");
       clean.style.width = source.style.width;
     }
   } else if (source.tagName === "TR") {
-    const height = documentTablePixelValue(source.style.height, "row");
+    const height = documentTablePixelValue(source.style.height || source.getAttribute("height"), "row");
     if (height) clean.style.height = height + "px";
   } else if (["TD", "TH"].includes(source.tagName)) {
     for (const attribute of ["data-doc-fit", "data-doc-nowrap", "data-doc-style-header"]) {
@@ -7194,16 +7277,16 @@ function refreshDocumentCellFormatting(target) {
   const merged = Boolean(cell && (cell.colSpan > 1 || cell.rowSpan !== 1));
   const anyMerge = merged || Boolean(multiple && Array.from(target.table.querySelectorAll("[data-doc-cell-selected]"))
     .some(item => item.colSpan > 1 || item.rowSpan !== 1));
-  documentMergeButton.disabled = !multiple && !merged;
+  documentMergeButton.disabled = !cell;
   documentMergeButton.textContent = merged && !multiple ? "Unmerge" : "Merge & center";
   documentMergeButton.dataset.action = merged && !multiple ? "unmerge" : "merge-all";
-  documentMergeAcross.disabled = !multiple;
+  documentMergeAcross.disabled = !cell;
   documentUnmergeOption.disabled = !anyMerge;
-  documentMergeOptions.disabled = !multiple && !anyMerge;
+  documentMergeOptions.disabled = !cell;
 }
 
 function withSelectedDocumentCells(update) {
-  const target = activeDocumentTable();
+  const target = selectDocumentTableForTools();
   if (!target) return;
   try {
     const layout = documentTableLayout(target.table);
@@ -7342,6 +7425,10 @@ runOnChoice(byId("doc-border-select"), choice => {
 function mergeDocumentTableCells(action) {
   withSelectedDocumentCells((source, layout, bounds) => {
     const selected = new Set(extendDocumentBounds(layout, bounds));
+    if (action !== "unmerge" && selected.size < 2) {
+      setStatus("Select multiple table cells with Shift-click before merging.");
+      return;
+    }
     const cells = layout.cells.filter(cell => !selected.has(cell));
     const contents = Array.from(selected).sort((a, b) => a.row - b.row || a.column - b.column);
     if (action === "unmerge") {
@@ -7442,8 +7529,8 @@ function updateDocumentTableTextLayout() {
 }
 
 function storedDocumentColumnWidths(table) {
-  return Array.from(table?.querySelectorAll(":scope > colgroup > col") || [], col =>
-    documentTablePixelValue(col.style.width, "column"));
+  return Array.from(table?.querySelectorAll(":scope > colgroup > col") || []).flatMap(col =>
+    Array(Math.min(col.span || 1, MAX_COLS)).fill(documentTablePixelValue(col.style.width, "column"))).slice(0, MAX_COLS);
 }
 
 function setDocumentColumnWidths(table, widths) {
@@ -7485,7 +7572,7 @@ byId("doc-wrap").onclick = () => {
 };
 byId("doc-fit").onclick = () => {
   const fit = byId("doc-fit").getAttribute("aria-pressed") !== "true";
-  const target = activeDocumentTable();
+  const target = selectDocumentTableForTools();
   if (!target) return;
   let widths;
   try {
@@ -7529,21 +7616,26 @@ function applyDocumentSize(table, axis, bounds, value, widths) {
   }
 }
 
-function openDocumentCellSize(axis) {
+function openDocumentCellSize(axis, whole = false) {
   withSelectedDocumentCells((table, layout, bounds) => {
     const columnWidths = measuredDocumentColumnWidths(table, layout);
     const heights = layout.rows.map(row => row.style.height);
+    if (whole) bounds = { row: 0, endRow: layout.rows.length, column: 0, endColumn: layout.width };
     const current = axis === "column" ? columnWidths.slice(bounds.column, bounds.endColumn)
       : layout.rows.slice(bounds.row, bounds.endRow).map(item => clampDimension("row", item.offsetHeight));
     const { label, min, max } = dimensionLimits[axis];
-    docCellSizeRequest = { table, axis, bounds, heights, columnWidths, stored: storedDocumentColumnWidths(table), value: null };
+    docCellSizeRequest = { table, axis, bounds, heights, columnWidths, whole, current,
+      columnGroups: [...table.querySelectorAll(":scope > colgroup")].map(group => group.cloneNode(true)),
+      tableWidth: table.style.width, sized: table.hasAttribute("data-doc-sized"), value: null };
     const first = axis === "row" ? bounds.row + 1 : colToName(bounds.column);
     const last = axis === "row" ? bounds.endRow : colToName(bounds.endColumn - 1);
-    byId("doc-cell-size-title").textContent = label;
-    byId("doc-cell-size-target").textContent = (axis === "row" ? "Row" : "Column") + (first === last ? " " + first : "s " + first + "–" + last);
-    docCellSizeInput.min = min;
-    docCellSizeInput.max = max;
-    docCellSizeInput.value = current.every(size => size === current[0]) ? current[0] : "";
+    byId("doc-cell-size-title").textContent = whole ? (axis === "row" ? "Table height" : "Table width") : label;
+    byId("doc-cell-size-target").textContent = whole ? (axis === "row" ? "Minimum combined row height" : "Combined column width") :
+      (axis === "row" ? "Row" : "Column") + (first === last ? " " + first : "s " + first + "–" + last);
+    docCellSizeInput.min = whole ? min * current.length : min;
+    docCellSizeInput.max = whole ? max * current.length : max;
+    docCellSizeInput.value = whole ? current.reduce((sum, size) => sum + size, 0) :
+      current.every(size => size === current[0]) ? current[0] : "";
     docCellSizeInput.placeholder = "Mixed sizes";
     docCellSizeDialog.showModal();
     docCellSizeInput.select();
@@ -7551,10 +7643,15 @@ function openDocumentCellSize(axis) {
 }
 
 function restoreDocumentSizePreview(request) {
-  const { table, axis, heights, stored } = request;
+  const { table, axis, heights, columnGroups, tableWidth, sized } = request;
   if (axis === "row") {
     for (const [row, height] of heights.entries()) table.rows[row].style.height = height;
-  } else setDocumentColumnWidths(table, stored);
+  } else {
+    for (const group of table.querySelectorAll(":scope > colgroup")) group.remove();
+    table.prepend(...columnGroups);
+    table.style.width = tableWidth;
+    table.toggleAttribute("data-doc-sized", sized);
+  }
 }
 
 function finishDocumentSize(commit) {
@@ -7565,7 +7662,8 @@ function finishDocumentSize(commit) {
   const next = commit ? request.table.cloneNode(true) : null;
   restoreDocumentSizePreview(request);
   if (next && replaceDocumentTable(request.table, next, request.bounds.row, request.bounds.column, request.bounds)) {
-    setStatus(dimensionLimits[request.axis].label + " set to " + request.value + " px.");
+    const label = request.whole ? (request.axis === "row" ? "Table height" : "Table width") : dimensionLimits[request.axis].label;
+    setStatus(label + " set to " + request.value + " px.");
   } else updateDocumentTableTextLayout();
 }
 
@@ -7573,7 +7671,19 @@ docCellSizeInput.addEventListener("input", () => {
   const request = docCellSizeRequest;
   if (!request || !docCellSizeInput.validity.valid) return;
   request.value = docCellSizeInput.valueAsNumber;
-  applyDocumentSize(request.table, request.axis, request.bounds, request.value, request.columnWidths);
+  if (request.whole) {
+    const { min, max } = dimensionLimits[request.axis];
+    const total = request.current.reduce((sum, size) => sum + size, 0);
+    const sizes = request.current.map(size => clampDimension(request.axis, size * request.value / total));
+    let difference = request.value - sizes.reduce((sum, size) => sum + size, 0);
+    for (let index = 0; index < sizes.length && difference; index++) {
+      const adjustment = difference > 0 ? Math.min(difference, max - sizes[index]) : Math.max(difference, min - sizes[index]);
+      sizes[index] += adjustment;
+      difference -= adjustment;
+    }
+    if (request.axis === "column") setDocumentColumnWidths(request.table, sizes);
+    else for (const [row, size] of sizes.entries()) request.table.rows[row].style.height = size + "px";
+  } else applyDocumentSize(request.table, request.axis, request.bounds, request.value, request.columnWidths);
   updateDocumentTableTextLayout();
 });
 byId("doc-cell-size-form").addEventListener("submit", event => {
@@ -7619,6 +7729,7 @@ function autoFitDocumentCells(axis) {
 }
 runOnChoice(byId("doc-cell-size"), choice => {
   if (choice.startsWith("auto-")) autoFitDocumentCells(choice.slice(5));
+  else if (choice === "table-height" || choice === "table-width") openDocumentCellSize(choice === "table-height" ? "row" : "column", true);
   else openDocumentCellSize(choice);
 });
 docPage.addEventListener("input", updateDocumentTableTextLayout);
