@@ -1,12 +1,12 @@
 // Update this build and the office-lite-build meta tag together for each release.
-const build = 'v132-1';
+const build = 'v133-1';
 const cachePrefix = 'mini-office-lite-';
 const cacheName = cachePrefix + build;
 const appUrl = new URL('./', self.location);
 const indexUrl = new URL('./index.html', appUrl);
 const appPaths = new Set([appUrl.pathname, indexUrl.pathname]);
 const assetUrls = ['./manifest.webmanifest', './icon-192.png?v=93', './icon-512.png?v=93',
-  './icon-maskable-512.png?v=93', './apple-touch-icon.png?v=93', './app-logo.png?v=93', './office-storage-v128.js?v=129', './office-autosave-v129.js', './office-print-v132.js', './image-editor-v126.js?v=132', './image-room-v126.js?v=129'].map(path => new URL(path, appUrl).href);
+  './icon-maskable-512.png?v=93', './apple-touch-icon.png?v=93', './app-logo.png?v=93', './office-storage-v133.js', './office-autosave-v133.js', './office-print-v132.js', './office-linked-workbooks-v133.js', './image-editor-v126.js?v=132', './image-room-v126.js?v=129'].map(path => new URL(path, appUrl).href);
 const shellUrls = new Set(assetUrls);
 
 self.addEventListener('install', event => {
