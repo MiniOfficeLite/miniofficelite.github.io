@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v137-1">
+<meta name="office-lite-build" content="v138-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -663,7 +663,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.137</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.138</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -2321,6 +2321,7 @@ function sanitizeDocument(html, readImage = imageFromElement) {
       }
       const fontSize = cssFontPoints(style.fontSize);
       if (validFontPoints(fontSize)) clean.style.fontSize = fontSize + "pt";
+      if (style.fontFamily && /^[\p{L}\p{N} .,_'"-]{1,160}$/u.test(style.fontFamily)) clean.style.fontFamily = style.fontFamily;
       const fontColor = clipboardColor(style.color);
       if (fontColor || style.color === "var(--ink)") clean.style.color = fontColor || "var(--ink)";
       preserveDocumentTableFormat(node, clean);
@@ -2328,6 +2329,7 @@ function sanitizeDocument(html, readImage = imageFromElement) {
       if (isCell) {
         if (node.colSpan > 1) clean.colSpan = Math.min(node.colSpan, MAX_COLS);
         if (node.rowSpan !== 1) clean.rowSpan = Math.min(node.rowSpan, MAX_ROWS);
+        if (["top", "middle", "bottom"].includes(style.verticalAlign)) clean.style.verticalAlign = style.verticalAlign;
       }
       const align = style.textAlign || (isCell ? node.getAttribute("align") : "");
       if (["left", "center", "right", "justify"].includes(align)) clean.style.textAlign = align;
@@ -2341,8 +2343,9 @@ function sanitizeDocument(html, readImage = imageFromElement) {
       }
       if (node.tagName === "CODE" && /^language-[\w.+#-]{1,40}$/.test(node.className)) clean.className = node.className;
       if (node.tagName === "OL" && /^-?\d{1,8}$/.test(node.getAttribute("start") ?? "")) clean.start = node.start;
-      if (["bold", "700"].includes(style.fontWeight)) clean.style.fontWeight = "bold";
-      if (style.fontStyle === "italic") clean.style.fontStyle = "italic";
+      if (style.fontWeight === "bold" || Number(style.fontWeight) >= 600) clean.style.fontWeight = "bold";
+      else if (style.fontWeight === "normal" || style.fontWeight === "400") clean.style.fontWeight = "normal";
+      if (["italic", "normal"].includes(style.fontStyle)) clean.style.fontStyle = style.fontStyle;
       if (/^(underline|line-through)( (underline|line-through))?$/.test(style.textDecorationLine)) clean.style.textDecorationLine = style.textDecorationLine;
       if (/^(#[0-9a-f]{6}|rgb\(\d+, \d+, \d+\))$/i.test(style.backgroundColor)) clean.style.backgroundColor = style.backgroundColor;
       append(node, clean);
@@ -3017,17 +3020,68 @@ function execCmd(command, value = null, useCss = false) {
   finishDocumentFormatting();
 }
 
-function documentSelectionFragment(range) {
+function copyDocumentAppearance(source, copy, inheritedFill = false) {
+  if (!source || !copy.style || /^(BR|IMG|COL|COLGROUP|HR|THEAD|TBODY|TFOOT|TR|TABLE)$/.test(source.tagName)) return;
+  const css = getComputedStyle(source);
+  for (const property of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "color", "textAlign", "textDecorationLine"]) {
+    copy.style[property] = css[property];
+  }
+  let fill = clipboardColor(css.backgroundColor);
+  if (inheritedFill || /^(TD|TH)$/.test(source.tagName)) {
+    for (let parent = source.parentElement; !fill && parent && parent !== docPage; parent = parent.parentElement) {
+      fill = clipboardColor(getComputedStyle(parent).backgroundColor);
+    }
+  }
+  if (fill) copy.style.backgroundColor = fill;
+  if (/^(TD|TH)$/.test(source.tagName)) {
+    copy.style.verticalAlign = css.verticalAlign;
+    for (const side of ["Top", "Bottom", "Left", "Right"]) {
+      copy.style["border" + side] = css["border" + side + "Width"] + " " +
+        css["border" + side + "Style"] + " " + css["border" + side + "Color"];
+    }
+  }
+}
+
+function formattedDocumentClone(source) {
+  const copy = source.cloneNode(true);
+  copyDocumentAppearance(source, copy);
+  const copies = copy.querySelectorAll("*");
+  source.querySelectorAll("*").forEach((element, i) => copyDocumentAppearance(element, copies[i]));
+  return copy;
+}
+
+function documentSelectionFragment(range, formatted = false) {
   const fragment = document.createElement("div");
   let content = range.cloneContents();
   // cloneContents omits the inline ancestors around a selection in a single run.
   let ancestor = range.commonAncestorContainer;
+  if (formatted && ancestor.nodeType === Node.ELEMENT_NODE) {
+    const copy = formattedDocumentClone(ancestor);
+    const correspondingNode = node => {
+      const path = [];
+      for (let child = node; child !== ancestor; child = child.parentNode) {
+        path.unshift(Array.prototype.indexOf.call(child.parentNode.childNodes, child));
+      }
+      return path.reduce((parent, index) => parent.childNodes[index], copy);
+    };
+    const copiedRange = document.createRange();
+    copiedRange.setStart(correspondingNode(range.startContainer), range.startOffset);
+    copiedRange.setEnd(correspondingNode(range.endContainer), range.endOffset);
+    content = copiedRange.cloneContents();
+  }
   if (ancestor.nodeType === Node.TEXT_NODE) ancestor = ancestor.parentElement;
   while (ancestor !== docPage && /^(SPAN|B|STRONG|I|EM|U|S|STRIKE|DEL|A|CODE)$/.test(ancestor.tagName)) {
     const clone = ancestor.cloneNode(false);
+    if (formatted) copyDocumentAppearance(ancestor, clone, true);
     clone.append(content);
     content = clone;
     ancestor = ancestor.parentElement;
+  }
+  if (formatted && ancestor !== docPage && !/^(TABLE|TR|TBODY|THEAD|TFOOT)$/.test(ancestor.tagName)) {
+    const wrapper = document.createElement(content.querySelector?.("p,div,table,h1,h2,h3,h4,h5,h6,ul,ol") ? "div" : "span");
+    copyDocumentAppearance(ancestor, wrapper, true);
+    wrapper.append(content);
+    content = wrapper;
   }
   fragment.append(content);
   return fragment;
@@ -5462,6 +5516,8 @@ function makeSheetCopy(cut, selectedOnly = false) {
         if (fontColor) css.push("color:" + fontColor);
         if (style.bold) css.push("font-weight:bold");
         if (style.fontSize) css.push("font-size:" + style.fontSize + "pt");
+        if (style.fontFamily) css.push("font-family:" + style.fontFamily);
+        if (style.vertical) css.push("vertical-align:" + style.vertical);
         if (style.italic) css.push("font-style:italic");
         if (style.underline) css.push("text-decoration:underline");
         if (style.wrap) css.push("white-space:pre-wrap");
@@ -5576,20 +5632,18 @@ function clipboardFormulaAt(value, formula, r, c) {
 
 function clipboardCellStyle(cell) {
   const css = cell.style;
+  const text = clipboardTextStyle(firstClipboardText(cell)?.parentElement || cell, cell);
   const style = {
-    fontSize: cssFontPoints(css.fontSize),
-    fontFamily: css.fontFamily.split(",")[0].trim().replace(/^['"]|['"]$/g, ""),
+    ...text,
     numberFormat: clipboardNumberFormat(cell) || undefined,
     image: imageFromElement(cell.querySelector("img")),
     link: cell.querySelector("a[href]")?.getAttribute("href"),
-    bg: clipboardColor(css.backgroundColor),
-    fontColor: clipboardColor(css.color),
-    bold: css.fontWeight === "bold" || Number(css.fontWeight) >= 600,
-    italic: css.fontStyle === "italic",
-    underline: (css.textDecorationLine || css.textDecoration).includes("underline"),
+    bg: clipboardColor(css.backgroundColor) || text.bg,
     align: css.textAlign,
     vertical: css.verticalAlign,
-    wrap: ["normal", "pre-wrap", "pre-line"].includes(css.whiteSpace)
+    wrap: ["normal", "pre-wrap", "pre-line"].includes(css.whiteSpace),
+    fit: cell.hasAttribute("data-doc-fit"),
+    rotation: Number(cell.dataset.docRotation)
   };
   for (const side of ["Top", "Bottom", "Left", "Right"]) {
     const width = Number.parseFloat(css["border" + side + "Width"]);
@@ -5599,6 +5653,61 @@ function clipboardCellStyle(cell) {
     style["b" + side] = Math.max(1, Math.min(3, Math.round(width))) + "px " + borderStyle + " " + color;
   }
   return cleanStyle(style);
+}
+
+function firstClipboardText(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.data.trim() && !node.parentElement?.closest("style,script,template")) return node;
+  }
+  return null;
+}
+
+// A spreadsheet applies one font and fill to each cell. Read the formatting
+// of its first text run, including styles inherited from enclosing inline tags.
+function clipboardTextStyle(element, boundary = null) {
+  const result = {};
+  for (let node = element; node; node = node.parentElement) {
+    const css = node.style;
+    if (!css) continue;
+    result.fontSize ??= cssFontPoints(css.fontSize);
+    result.fontFamily ||= css.fontFamily.split(",")[0].trim().replace(/^['"]|['"]$/g, "");
+    result.fontColor ||= clipboardColor(css.color || node.getAttribute("color") || "");
+    result.bg ||= clipboardColor(css.backgroundColor);
+    if (result.bold === undefined && (css.fontWeight || /^(B|STRONG|TH|H[1-6])$/.test(node.tagName))) {
+      result.bold = css.fontWeight ? css.fontWeight === "bold" || Number(css.fontWeight) >= 600 : true;
+    }
+    if (result.italic === undefined && (css.fontStyle || /^(I|EM)$/.test(node.tagName))) {
+      result.italic = css.fontStyle ? css.fontStyle === "italic" : true;
+    }
+    if ((css.textDecorationLine || css.textDecoration).includes("underline") || /^(U|A)$/.test(node.tagName)) result.underline = true;
+    if (node === boundary) break;
+  }
+  return cleanStyle(result);
+}
+
+function clipboardRichTextStyles(html, rows) {
+  if (!html) return null;
+  const template = document.createElement("template");
+  template.innerHTML = sanitizeDocument(html);
+  const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT);
+  const runs = [];
+  let content = "";
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    runs.push({ start: content.length, end: content.length + node.length, node });
+    content += node.data;
+  }
+  let offset = 0, runIndex = 0;
+  const styles = rows.map(row => row.map(value => {
+    if (!value.trim()) return null;
+    const at = content.indexOf(value.trim(), offset);
+    if (at < 0) return null;
+    offset = at + value.trim().length;
+    while (runIndex < runs.length && runs[runIndex].end <= at) runIndex++;
+    const style = clipboardTextStyle(runs[runIndex]?.node.parentElement);
+    return Object.keys(style).length ? style : null;
+  }));
+  return styles.some(row => row.some(Boolean)) ? styles : null;
 }
 
 function readHtmlSheetTable(html, rowLimit = MAX_ROWS) {
@@ -5680,7 +5789,8 @@ function decodeSheetClipboard(text, html = "") {
   if (!text) return null;
   const raw = readClipboardTable(text);
   // A text-only clipboard can carry formula text, but it has no separate cached result.
-  return { raw, values: raw.map(row => row.map(value => value.startsWith("=") ? xlsxLiteral(value) : value)) };
+  return { raw, values: raw.map(row => row.map(value => value.startsWith("=") ? xlsxLiteral(value) : value)),
+    styles: clipboardRichTextStyles(html, raw) };
 }
 
 function readSheetPaste(text, html, systemOnly = false) {
@@ -5706,7 +5816,7 @@ function pasteRangeFromInput(event, finishEdit) {
   const values = content?.values;
   const singleFormula = Boolean(content?.externalFormulas?.[0]?.[0] ||
     content === sheetClipboard && content?.raw?.[0]?.[0]?.startsWith("="));
-  if (!values || (values.length === 1 && values[0].length === 1 && !singleFormula)) return;
+  if (!values || (values.length === 1 && values[0].length === 1 && !singleFormula && !content.styles)) return;
   event.preventDefault();
   event.stopPropagation();
   if (finishEdit) finishEdit();
@@ -6382,7 +6492,7 @@ function openEditMenu(x, y, target, trigger = null) {
     if (action === "select-row" || action === "select-column") button.hidden = doc && !tableContext;
     const hasText = target.range && !target.range.collapsed;
     button.disabled = doc ? (action === "clear" && !docTable && !hasText) ||
-      (["cut", "copy"].includes(action) && !hasText && docTable?.cell === docTable?.end) :
+      (["cut", "copy"].includes(action) && !hasText && !docTable) :
       (action === "undo" && !sheetUndo.length) || (action === "redo" && !sheetRedo.length) ||
       (!hasSheetSelection && !["undo", "redo"].includes(action) && !action.startsWith("select-"));
   }
@@ -6533,7 +6643,12 @@ async function writeSheetToClipboard(content) {
       return;
     }
   } catch {
-    // Try the plain-text clipboard when the browser cannot write HTML.
+    // Try the browser copy event before resorting to plain text.
+  }
+  if (sheetClipboard === content && sheetCopyIsCurrent && document.activeElement === excelWrap &&
+      copyThroughBrowserEvent(content)) {
+    content.systemWritten = true;
+    return;
   }
   try {
     if (navigator.clipboard?.writeText) {
@@ -6651,8 +6766,8 @@ async function pasteFromMenu(target, fromSystem = false, mode = "all") {
     return;
   }
   const generation = ++menuPasteGeneration;
-  if (!fromSystem && target.mode === "word" && documentCopyIsCurrent && documentClipboard) {
-    pasteIntoEditor(target, documentClipboard.text, documentClipboard.html);
+  if (!fromSystem && documentCopyIsCurrent && documentClipboard) {
+    pasteIntoEditor(target, documentClipboard.text, documentClipboard.html, false, mode);
     return;
   }
   focusEditTarget(target);
@@ -6689,10 +6804,12 @@ function copyDocumentFromToolbar(target, action) {
     return;
   }
   focusEditTarget(target);
-  rememberDocumentTextCopy(target.range);
-  const copied = document.execCommand(action);
-  if (documentClipboard) writeDocumentToSystemClipboard(documentClipboard);
-  if (!copied && action === "cut") document.execCommand("delete");
+  const content = rememberDocumentTextCopy(target.range);
+  if (!content) return;
+  const copied = copyThroughBrowserEvent(content, docPage);
+  focusEditTarget(target);
+  if (!copied) writeDocumentToSystemClipboard(content);
+  if (action === "cut") document.execCommand("delete");
   if (action === "cut") saveLocal();
   const message = action === "copy" ? "Copied selected text" : "Cut selected text";
   setStatus(message + (copied ? "." : " in Office Lite."));
@@ -8105,7 +8222,8 @@ function rangeClipboardContent(target) {
   const selected = extendDocumentBounds(layout, bounds);
   const rows = bounds.endRow - bounds.row;
   const columns = bounds.endColumn - bounds.column;
-  const entries = selected.map(cell => ({ ...cell, row: cell.row - bounds.row, column: cell.column - bounds.column }));
+  const entries = selected.map(cell => ({ ...cell, node: formattedDocumentClone(cell.node),
+    row: cell.row - bounds.row, column: cell.column - bounds.column }));
   const sections = layout.rows.slice(bounds.row, bounds.endRow).map(row => row.parentNode);
   const heights = layout.rows.slice(bounds.row, bounds.endRow).map(row => row.style.height);
   const widths = storedDocumentColumnWidths(target.table).slice(bounds.column, bounds.endColumn);
@@ -8136,7 +8254,7 @@ function currentDocumentRangeClipboard(text, html) {
 
 function copyDocumentCellRange(editTarget, action, event) {
   const target = editTarget.docTable;
-  if (!target || target.cell === target.end) return false;
+  if (!target || (target.cell === target.end && !docTableEnd && !editTarget.range?.collapsed)) return false;
   try {
     const content = rangeClipboardContent(target);
     if (!content) return false;
@@ -8157,8 +8275,7 @@ function copyDocumentCellRange(editTarget, action, event) {
       event.preventDefault();
       putSheetOnClipboard(event.clipboardData, content);
     } else {
-      copyThroughBrowserEvent(content, docPage);
-      writeDocumentToSystemClipboard(content);
+      if (!copyThroughBrowserEvent(content, docPage)) writeDocumentToSystemClipboard(content);
     }
     if (action === "cut") {
       const next = target.table.cloneNode(true);
@@ -8190,20 +8307,29 @@ function writeDocumentToSystemClipboard(content) {
 }
 
 function rememberDocumentTextCopy(range) {
-  if (!range || range.collapsed) return;
+  if (!range || range.collapsed) return null;
   documentCopyIsCurrent = true;
   documentClipboard = {
-    text: document.getSelection().toString(),
-    html: sanitizeDocument(documentSelectionFragment(range).innerHTML)
+    text: document.getSelection().toString() || range.toString(),
+    html: sanitizeDocument(documentSelectionFragment(range, true).innerHTML)
   };
   invalidateSheetCopy();
   hideSheetCopyOutline();
+  return documentClipboard;
 }
 
 for (const action of ["copy", "cut"]) {
   docPage.addEventListener(action, event => {
     const target = captureEditTarget();
-    if (!copyDocumentCellRange(target, action, event)) rememberDocumentTextCopy(target.range);
+    if (copyDocumentCellRange(target, action, event)) return;
+    const content = rememberDocumentTextCopy(target.range);
+    if (!content || !event.clipboardData) return;
+    event.preventDefault();
+    putSheetOnClipboard(event.clipboardData, content);
+    if (action === "cut") {
+      document.execCommand("delete");
+      saveLocal();
+    }
   });
 }
 docPage.addEventListener("keydown", event => {
@@ -8215,7 +8341,6 @@ docPage.addEventListener("keydown", event => {
     pasteIntoEditor(captureEditTarget(), documentClipboard.text, documentClipboard.html);
     return;
   }
-  if (!docTableEnd || docTableEnd === docTableAnchor) return;
   const action = ({ c: "copy", x: "cut" })[key];
   if (action && copyDocumentCellRange(captureEditTarget(), action)) event.preventDefault();
 });
