@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v136-1">
+<meta name="office-lite-build" content="v137-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -550,6 +550,7 @@
   td.b-double { border-bottom: 3px double var(--border-tone) !important; }
   #word-wrap { flex: 1; min-height: 0; overflow: auto; padding: 24px 18px; }
   #doc-page { width: 100%; max-width: 780px; min-height: 870px; margin: 0 auto; padding: clamp(24px, 7vw, 66px); border: 1px solid var(--line); border-radius: 4px; background: var(--paper); box-shadow: 0 3px 14px #1a402514; font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
+  #doc-page { cursor: text; caret-color: var(--ink); }
   #doc-page:focus { outline: none; }
   #doc-page :is(h1, h2, h3, h4, h5, h6) { line-height: 1.25; margin: .85em 0 .4em; font-weight: 700; }
   #doc-page :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
@@ -662,7 +663,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.136</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.137</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -2267,6 +2268,29 @@ function safeDocumentLink(href) {
   return /^(https?:|mailto:|tel:)/i.test(value) || !/^[^/?#]*:/.test(value) ? value : "";
 }
 
+function documentParagraphPixels(value, limit) {
+  const match = /^(\d+(?:\.\d+)?)(px|pt)$/i.exec(value || "");
+  if (!match) return 0;
+  const pixels = Number(match[1]) * (match[2].toLowerCase() === "pt" ? 4 / 3 : 1);
+  return Number.isFinite(pixels) ? Math.min(limit, Math.round(pixels)) : 0;
+}
+
+function isEmptyDocumentCaretParagraph(node) {
+  return node?.nodeType === Node.ELEMENT_NODE && node.hasAttribute("data-doc-caret-placeholder") &&
+    !node.textContent && !node.querySelector("img,table,hr");
+}
+
+function documentHtmlForSave() {
+  if (![...docPage.querySelectorAll("[data-doc-caret-placeholder]")].some(isEmptyDocumentCaretParagraph)) {
+    return docPage.innerHTML;
+  }
+  const copy = docPage.cloneNode(true);
+  for (const paragraph of copy.querySelectorAll("[data-doc-caret-placeholder]")) {
+    if (isEmptyDocumentCaretParagraph(paragraph)) paragraph.remove();
+  }
+  return copy.innerHTML;
+}
+
 function sanitizeDocument(html, readImage = imageFromElement) {
   const template = document.createElement("template");
   template.innerHTML = html;
@@ -2277,7 +2301,7 @@ function sanitizeDocument(html, readImage = imageFromElement) {
         target.append(document.createTextNode(node.nodeValue));
         continue;
       }
-      if (node.nodeType !== Node.ELEMENT_NODE || skipTags.has(node.tagName)) continue;
+      if (node.nodeType !== Node.ELEMENT_NODE || skipTags.has(node.tagName) || isEmptyDocumentCaretParagraph(node)) continue;
       if (!docTags.has(node.tagName)) {
         append(node, target);
         continue;
@@ -2289,6 +2313,12 @@ function sanitizeDocument(html, readImage = imageFromElement) {
       }
       const clean = document.createElement(node.tagName);
       const style = node.style;
+      if (["P", "DIV"].includes(node.tagName) && !node.closest("td, th")) {
+        const spacing = documentParagraphPixels(style.marginTop, 2000);
+        const indent = documentParagraphPixels(style.textIndent, 1000);
+        if (spacing) clean.style.marginTop = spacing + "px";
+        if (indent) clean.style.textIndent = indent + "px";
+      }
       const fontSize = cssFontPoints(style.fontSize);
       if (validFontPoints(fontSize)) clean.style.fontSize = fontSize + "pt";
       const fontColor = clipboardColor(style.color);
@@ -2700,7 +2730,7 @@ function applyWorkspace(workspace) {
 
 function workspaceData(filename = workspaceFilename) {
   const workspace = {
-    ...activeSheetModel(), filename, editorFileNames, wordHtml: docPage.innerHTML, mode: currentMode, viewZoom,
+    ...activeSheetModel(), filename, editorFileNames, wordHtml: documentHtmlForSave(), mode: currentMode, viewZoom,
     production: productionLinks.snapshot(), workbookTabId: openWorkbooks?.id()
   };
   if (!workbookSheets) return workspace;
@@ -2835,6 +2865,7 @@ function switchMode(mode, persist = true) {
   if (mode !== "word") {
     finishDocumentDragSize(false);
     showDocumentResizeGuide(null);
+    discardEmptyDocumentCaretParagraph();
   }
   currentMode = mode;
   byId("production-open").hidden = mode !== "excel";
@@ -6759,6 +6790,8 @@ let docTableEnd = null;
 let docTableBoundsOverride = null;
 let docTableRequest = null;
 let rememberedDocumentCell = null;
+let documentCaretParagraph = null;
+let documentPointerStart = null;
 
 function loadDocumentHtml(html) {
   resetDocumentTableSelection();
@@ -6850,6 +6883,7 @@ function resetDocumentTableSelection() {
 
 function selectDocumentTableCell(cell) {
   resetDocumentTableSelection();
+  discardEmptyDocumentCaretParagraph();
   docTableAnchor = rememberedDocumentCell = cell;
   const range = document.createRange();
   range.selectNodeContents(cell);
@@ -6872,6 +6906,127 @@ function documentTableBounds(target, layout) {
   };
 }
 
+function discardEmptyDocumentCaretParagraph(keep = null) {
+  const paragraph = documentCaretParagraph;
+  if (!paragraph || paragraph === keep) return;
+  documentCaretParagraph = null;
+  if (docPage.contains(paragraph) && isEmptyDocumentCaretParagraph(paragraph)) paragraph.remove();
+  else paragraph.removeAttribute("data-doc-caret-placeholder");
+}
+
+function documentCaretRangeAtPoint(x, y) {
+  const position = document.caretPositionFromPoint?.(x, y);
+  let range;
+  if (position) {
+    range = document.createRange();
+    range.setStart(position.offsetNode, position.offset);
+  } else range = document.caretRangeFromPoint?.(x, y);
+  if (!range || !docPage.contains(range.startContainer)) return null;
+  range.collapse(true);
+  return range;
+}
+
+function setDocumentTypingCaret(range) {
+  resetDocumentTableSelection();
+  focusEditTarget({ mode: "word", range });
+  lastDocRange = range.cloneRange();
+  rememberDocumentRange();
+  showDocumentResizeGuide(null);
+  setStatus("Type to edit the document.");
+}
+
+function createDocumentTypingParagraph(event, pointedRange) {
+  discardEmptyDocumentCaretParagraph();
+  const paragraph = document.createElement("p");
+  paragraph.setAttribute("data-doc-caret-placeholder", "");
+  paragraph.append(document.createElement("br"));
+
+  // A click beside a table belongs before or after that table in the document flow.
+  const node = pointedRange?.startContainer;
+  const pointedElement = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+  const nearbyTable = pointedElement?.closest("table");
+  if (nearbyTable && docPage.contains(nearbyTable)) {
+    const rect = nearbyTable.getBoundingClientRect();
+    if (event.clientY < (rect.top + rect.bottom) / 2) nearbyTable.before(paragraph);
+    else nearbyTable.after(paragraph);
+  } else {
+    const next = [...docPage.children].find(child => {
+      const rect = child.getBoundingClientRect();
+      return event.clientY < rect.top || child.tagName === "TABLE" &&
+        event.clientY < (rect.top + rect.bottom) / 2;
+    });
+    docPage.insertBefore(paragraph, next || null);
+  }
+
+  documentCaretParagraph = paragraph;
+  const zoom = viewZoom.word / 100 || 1;
+  const bounds = paragraph.getBoundingClientRect();
+  const lineHeight = Number.parseFloat(getComputedStyle(paragraph).lineHeight) || 24;
+  const neededSpace = (event.clientY - bounds.top) / zoom - lineHeight / 2;
+  if (neededSpace > 1) {
+    const originalMargin = Number.parseFloat(getComputedStyle(paragraph).marginTop) || 0;
+    paragraph.style.marginTop = Math.min(2000, Math.round(originalMargin + neededSpace)) + "px";
+    const correction = (event.clientY - paragraph.getBoundingClientRect().top) / zoom - lineHeight / 2;
+    if (correction > 1) {
+      paragraph.style.marginTop = Math.min(2000, Math.round(Number.parseFloat(paragraph.style.marginTop) + correction)) + "px";
+    }
+  }
+  const indent = Math.max(0, Math.min(1000, Math.round((event.clientX - bounds.left) / zoom),
+    Math.max(0, paragraph.offsetWidth - 24)));
+  if (indent) paragraph.style.textIndent = indent + "px";
+  const range = document.createRange();
+  range.selectNodeContents(paragraph);
+  range.collapse(true);
+  setDocumentTypingCaret(range);
+}
+
+function placeDocumentCaretOutsideTable(event) {
+  const target = event.target;
+  const pointed = documentCaretRangeAtPoint(event.clientX, event.clientY);
+  const node = pointed?.startContainer;
+  const element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+  const textBlock = target.closest?.("p,h1,h2,h3,h4,h5,h6,li,pre,blockquote,span,div");
+  const actualText = textBlock && textBlock !== docPage && !textBlock.querySelector("table") &&
+    !textBlock.closest("table") && !target.closest("img,hr");
+  if (actualText && pointed && element && element !== docPage && !element.closest("table")) {
+    discardEmptyDocumentCaretParagraph(element.closest("[data-doc-caret-placeholder]"));
+    setDocumentTypingCaret(pointed);
+    return;
+  }
+  if (target.closest?.("img,hr")) {
+    discardEmptyDocumentCaretParagraph();
+    refreshDocumentTableTools();
+    return;
+  }
+  createDocumentTypingParagraph(event, pointed);
+}
+
+docPage.addEventListener("pointerdown", event => {
+  documentPointerStart = { x: event.clientX, y: event.clientY };
+  if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey ||
+      event.target.closest?.("table") || docTableResize) return;
+  resetDocumentTableSelection();
+  const selection = document.getSelection();
+  if (currentDocumentRange() && !selection.isCollapsed) selection.removeAllRanges();
+});
+
+docPage.addEventListener("input", () => {
+  if (!documentCaretParagraph) return;
+  if (!docPage.contains(documentCaretParagraph) || !isEmptyDocumentCaretParagraph(documentCaretParagraph)) {
+    documentCaretParagraph.removeAttribute("data-doc-caret-placeholder");
+    documentCaretParagraph = null;
+  }
+}, true);
+
+byId("word-wrap").addEventListener("click", event => {
+  if (event.target !== event.currentTarget || event.button !== 0) return;
+  resetDocumentTableSelection();
+  discardEmptyDocumentCaretParagraph();
+  if (currentDocumentRange()) document.getSelection().removeAllRanges();
+  lastDocRange = null;
+  refreshDocumentTableTools();
+});
+
 docPage.addEventListener("mousedown", event => {
   const cell = event.target.closest("td, th");
   if (event.button === 0 && event.shiftKey && cell && docTableAnchor?.closest("table") === cell.closest("table")) {
@@ -6881,6 +7036,15 @@ docPage.addEventListener("mousedown", event => {
 docPage.addEventListener("click", event => {
   const cell = event.target.closest("td, th");
   const table = cell?.closest("table");
+  const start = documentPointerStart;
+  documentPointerStart = null;
+  const plainClick = event.detail === 1 && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey &&
+    start && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5;
+  if (!event.target.closest("table") && plainClick) {
+    placeDocumentCaretOutsideTable(event);
+    return;
+  }
+  if (cell) discardEmptyDocumentCaretParagraph();
   if (event.shiftKey && table && docTableAnchor?.closest("table") === table) {
     event.preventDefault();
     try {
@@ -8910,7 +9074,7 @@ async function openOfficeAutoSaveDraft(file, tool, state, storedId = "") {
       editorFileNames.word = recovered.editorFileNames?.word || "";
     } else {
       if (!openWorkbooks.prepare("storage:" + storedId)) return;
-      applyWorkspace({ ...recovered, wordHtml: docPage.innerHTML, mode: "excel", viewZoom,
+      applyWorkspace({ ...recovered, wordHtml: documentHtmlForSave(), mode: "excel", viewZoom,
         editorFileNames: { excel: recovered.editorFileNames?.excel || "", word: editorFileNames.word } });
       restorePendingCell(parsed.pendingCell);
     }
@@ -11199,6 +11363,10 @@ async function readWordDocument(file) {
         if (["left", "right", "center", "both", "start", "end"].includes(align)) {
           paragraph.style.textAlign = ({ both: "justify", start: "left", end: "right" })[align] || align;
         }
+        const spacing = Number(value(xlsxChild(props, "spacing"), "before")) / 15;
+        const indent = Number(value(xlsxChild(props, "ind"), "firstLine")) / 15;
+        if (Number.isFinite(spacing) && spacing > 0) paragraph.style.marginTop = Math.min(2000, Math.round(spacing)) + "px";
+        if (Number.isFinite(indent) && indent > 0) paragraph.style.textIndent = Math.min(1000, Math.round(indent)) + "px";
         runs(node, paragraph);
         if (!paragraph.childNodes.length) paragraph.append(document.createElement("br"));
         output.append(paragraph);
@@ -11348,8 +11516,12 @@ function makeWordDocument(pages = null) {
     const tabStops = conversionLine ? parent.dataset.wordTabs : "";
     const tabs = tabStops ? '<w:tabs>' + tabStops.split(" ").map(position =>
       '<w:tab w:val="left" w:pos="' + position + '"/>').join("") + '</w:tabs>' : "";
-    const compact = conversionLine ? '<w:spacing w:before="0" w:after="0"/>' : "";
-    const props = style + num + tabs + compact + align;
+    const before = documentParagraphPixels(parent.style.marginTop, 2000);
+    const firstLine = documentParagraphPixels(parent.style.textIndent, 1000);
+    const spacing = conversionLine ? '<w:spacing w:before="0" w:after="0"/>' :
+      before ? '<w:spacing w:before="' + before * 15 + '"/>' : "";
+    const indent = firstLine ? '<w:ind w:firstLine="' + firstLine * 15 + '"/>' : "";
+    const props = style + num + tabs + spacing + indent + align;
     const cell = parent.closest("td, th");
     const fontColor = cell ? wordColor(cell.style.color) ||
       ({ light: "FFFFFF", dark: "111111" })[cell.dataset.docInk] : "";
