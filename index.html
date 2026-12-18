@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v138-1">
+<meta name="office-lite-build" content="v139-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -663,7 +663,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.138</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.139</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -2261,6 +2261,7 @@ const skipTags = new Set("SCRIPT STYLE IFRAME OBJECT EMBED LINK META TEMPLATE SV
 const sheetBorderClasses = new Set(["b-all", "b-thick", "b-bottom", "b-top", "b-double"]);
 const borderSides = ["bTop", "bBottom", "bLeft", "bRight"];
 const colorPattern = /^#[\da-f]{6}$/i;
+let clipboardColorContext;
 
 function safeDocumentLink(href) {
   const value = href?.trim() || "";
@@ -2347,7 +2348,8 @@ function sanitizeDocument(html, readImage = imageFromElement) {
       else if (style.fontWeight === "normal" || style.fontWeight === "400") clean.style.fontWeight = "normal";
       if (["italic", "normal"].includes(style.fontStyle)) clean.style.fontStyle = style.fontStyle;
       if (/^(underline|line-through)( (underline|line-through))?$/.test(style.textDecorationLine)) clean.style.textDecorationLine = style.textDecorationLine;
-      if (/^(#[0-9a-f]{6}|rgb\(\d+, \d+, \d+\))$/i.test(style.backgroundColor)) clean.style.backgroundColor = style.backgroundColor;
+      const fill = clipboardColor(style.backgroundColor);
+      if (fill) clean.style.backgroundColor = fill;
       append(node, clean);
       target.append(clean);
     }
@@ -5563,7 +5565,13 @@ function putSheetOnClipboard(data, content) {
 function clipboardColor(value) {
   const rgb = value.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/i);
   if (rgb) return "#" + rgb.slice(1).map(ch => Number(ch).toString(16).padStart(2, "0")).join("");
-  return colorPattern.test(value) ? value : "";
+  if (colorPattern.test(value)) return value;
+  if (!/^(?:[a-z]+|#[\da-f]{3})$/i.test(value) || /^(transparent|currentcolor)$/i.test(value) || !CSS.supports("color", value)) return "";
+  clipboardColorContext ||= document.createElement("canvas").getContext("2d");
+  clipboardColorContext.fillStyle = "transparent";
+  clipboardColorContext.fillStyle = value;
+  const color = clipboardColorContext.fillStyle;
+  return colorPattern.test(color) ? color : "";
 }
 
 function clipboardLiteralResult(value) {
@@ -5593,6 +5601,12 @@ function clipboardNumberFormat(cell) {
   const code = match[1].trim().replace(/^(['"])([\s\S]*)\1$/, "$2");
   return code.replace(/\\([0-9a-f]{1,6})\s?|\\(.)/gi, (_, hex, previous) =>
     hex ? String.fromCodePoint(Math.min(0x10ffff, parseInt(hex, 16))) : previous);
+}
+
+function clipboardDecimalFormat(value) {
+  const decimal = /^-?\d+\.(\d{0,14}0)$/.exec(value);
+  if (!decimal || typeof literalValue(value) !== "number") return "";
+  return "0." + "0".repeat(decimal[1].length);
 }
 
 function clipboardCellData(cell) {
@@ -5632,10 +5646,10 @@ function clipboardFormulaAt(value, formula, r, c) {
 
 function clipboardCellStyle(cell) {
   const css = cell.style;
-  const text = clipboardTextStyle(firstClipboardText(cell)?.parentElement || cell, cell);
+  const text = clipboardTextStyle(firstClipboardText(cell)?.parentElement || cell, cell.closest("table"));
   const style = {
     ...text,
-    numberFormat: clipboardNumberFormat(cell) || undefined,
+    numberFormat: clipboardNumberFormat(cell) || clipboardDecimalFormat(cell.textContent) || undefined,
     image: imageFromElement(cell.querySelector("img")),
     link: cell.querySelector("a[href]")?.getAttribute("href"),
     bg: clipboardColor(css.backgroundColor) || text.bg,
@@ -5646,7 +5660,8 @@ function clipboardCellStyle(cell) {
     rotation: Number(cell.dataset.docRotation)
   };
   for (const side of ["Top", "Bottom", "Left", "Right"]) {
-    const width = Number.parseFloat(css["border" + side + "Width"]);
+    const size = css["border" + side + "Width"];
+    const width = Number.parseFloat(size) * (size.endsWith("pt") ? pointsToPixels : 1);
     const borderStyle = css["border" + side + "Style"];
     if (!width || !["solid", "double"].includes(borderStyle)) continue;
     const color = clipboardColor(css["border" + side + "Color"]) || "#264237";
@@ -5689,7 +5704,9 @@ function clipboardTextStyle(element, boundary = null) {
 function clipboardRichTextStyles(html, rows) {
   if (!html) return null;
   const template = document.createElement("template");
-  template.innerHTML = sanitizeDocument(html);
+  template.innerHTML = html;
+  inlineClipboardStyles(template);
+  template.innerHTML = sanitizeDocument(template.innerHTML);
   const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT);
   const runs = [];
   let content = "";
@@ -5710,6 +5727,38 @@ function clipboardRichTextStyles(html, rows) {
   return styles.some(row => row.some(Boolean)) ? styles : null;
 }
 
+// Excel and web pages often place their copied table formatting in a style
+// block. Inline the relevant rules while the clipboard HTML is still inert.
+function inlineClipboardStyles(template) {
+  const rules = [];
+  for (const tag of template.content.querySelectorAll("style")) {
+    const cssText = tag.textContent.replace(/\/\*[\s\S]*?\*\/|<!--|-->/g, "");
+    for (const match of cssText.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      for (const selector of match[1].split(",").map(value => value.trim())) {
+        if (!/^(?:[a-z][\w-]*)?(?:\.[a-z_-][\w-]*)*$/i.test(selector) || !selector) continue;
+        rules.push({ selector, css: match[2], specificity: (selector.match(/\./g) || []).length });
+      }
+    }
+  }
+  rules.sort((a, b) => a.specificity - b.specificity);
+  const styles = new Map();
+  for (const { selector, css } of rules) {
+    let matching;
+    try { matching = template.content.querySelectorAll(selector); }
+    catch { continue; }
+    for (const element of matching) {
+      if (!docTags.has(element.tagName)) continue;
+      styles.set(element, (styles.get(element) || "") + ";" + css);
+    }
+  }
+  for (const [element, css] of styles) element.setAttribute("style", css + ";" + (element.getAttribute("style") || ""));
+  for (const cell of template.content.querySelectorAll("td,th")) {
+    if (!cell.style.backgroundColor && cell.hasAttribute("bgcolor")) cell.style.backgroundColor = cell.getAttribute("bgcolor");
+    if (!cell.style.textAlign && cell.hasAttribute("align")) cell.style.textAlign = cell.getAttribute("align");
+    if (!cell.style.verticalAlign && cell.hasAttribute("valign")) cell.style.verticalAlign = cell.getAttribute("valign");
+  }
+}
+
 function readHtmlSheetTable(html, rowLimit = MAX_ROWS) {
   if (!html) return null;
   const template = document.createElement("template");
@@ -5722,13 +5771,7 @@ function readHtmlSheetTable(html, rowLimit = MAX_ROWS) {
   const externalFormulas = values.map(() => []);
   const styles = values.map(() => []);
   const merges = [];
-  // Apply simple class rules from copied Excel HTML to the inert clipboard cells.
-  const classes = new Map();
-  for (const tag of template.content.querySelectorAll("style")) {
-    for (const match of tag.textContent.matchAll(/(?:td)?\.([\w-]+)\s*\{([^{}]*)\}/gi)) {
-      classes.set(match[1], match[2]);
-    }
-  }
+  inlineClipboardStyles(template);
   for (const [r, row] of Array.from(table.rows).entries()) {
     let c = 0;
     for (const cell of row.cells) {
@@ -5742,8 +5785,6 @@ function readHtmlSheetTable(html, rowLimit = MAX_ROWS) {
         }
       }
       for (const br of cell.querySelectorAll("br")) br.replaceWith("\n");
-      const inheritedStyle = [...cell.classList].map(name => classes.get(name) || "").join(";");
-      if (inheritedStyle) cell.setAttribute("style", inheritedStyle + ";" + (cell.getAttribute("style") || ""));
       const style = clipboardCellStyle(cell);
       const data = clipboardCellData(cell);
       styles[r][c] = Object.keys(style).length ? style : null;
@@ -5771,14 +5812,7 @@ function decodeSheetClipboard(text, html = "") {
     return null;
   }
   const table = readHtmlSheetTable(html);
-  if (table) {
-    if (!text) return table;
-    const plain = readClipboardTable(text);
-    const plainWidth = Math.max(...plain.slice(0, MAX_ROWS + 1).map(row => row.length));
-    if ((plain.length > table.values.length || plainWidth > table.values[0].length) &&
-        !table.externalFormulas.some(row => row.some(Boolean))) return { values: plain };
-    return table;
-  }
+  if (table) return table;
   if (!text && html) {
     const fragment = document.createElement("template");
     fragment.innerHTML = sanitizeDocument(html);
@@ -5790,7 +5824,8 @@ function decodeSheetClipboard(text, html = "") {
   const raw = readClipboardTable(text);
   // A text-only clipboard can carry formula text, but it has no separate cached result.
   return { raw, values: raw.map(row => row.map(value => value.startsWith("=") ? xlsxLiteral(value) : value)),
-    styles: clipboardRichTextStyles(html, raw) };
+    styles: clipboardRichTextStyles(html, raw),
+    displayFormats: raw.map(row => row.map(clipboardDecimalFormat)) };
 }
 
 function readSheetPaste(text, html, systemOnly = false) {
@@ -5800,7 +5835,7 @@ function readSheetPaste(text, html, systemOnly = false) {
     const normalize = value => value.replace(/\r\n/g, "\n");
     const sameText = text && normalize(text) === normalize(local.text);
     if (marker && [marker[1], marker[2], marker[3]].includes(local.stamp) ||
-        sameText && (sheetCopyIsCurrent || local.systemWritten && !html)) return local;
+        sameText && !html && sheetCopyIsCurrent && !local.systemWritten) return local;
     if (!systemOnly && sheetCopyIsCurrent && (local.writePending || !local.systemWritten && !text && !html)) return local;
   }
   invalidateSheetCopy();
@@ -5812,11 +5847,13 @@ function pasteRangeFromInput(event, finishEdit) {
   const data = event.clipboardData;
   if (!data) return;
   const text = data.getData("text/plain"), html = data.getData("text/html");
+  const picture = clipboardEventImage(data);
+  const hasPictures = picture || /<img\b/i.test(html);
   const content = readSheetPaste(text, html);
   const values = content?.values;
   const singleFormula = Boolean(content?.externalFormulas?.[0]?.[0] ||
     content === sheetClipboard && content?.raw?.[0]?.[0]?.startsWith("="));
-  if (!values || (values.length === 1 && values[0].length === 1 && !singleFormula && !content.styles)) return;
+  if (!hasPictures && (!values || (values.length === 1 && values[0].length === 1 && !singleFormula && !content.styles))) return;
   event.preventDefault();
   event.stopPropagation();
   if (finishEdit) finishEdit();
@@ -5824,7 +5861,8 @@ function pasteRangeFromInput(event, finishEdit) {
     formulaBarDraft = null;
     saveLocal();
   }
-  pasteSheetRange(content);
+  if (hasPictures) pasteIntoEditor(captureEditTarget(), text, html, false, "all", picture);
+  else pasteSheetRange(content);
   excelWrap.focus({ preventScroll: true });
 }
 
@@ -5913,7 +5951,7 @@ excelWrap.addEventListener("paste", event => {
   const target = captureEditTarget();
   const mode = pendingSheetPaste && pasteTargetIsCurrent(pendingSheetPaste.target) ? pendingSheetPaste.mode : "all";
   pendingSheetPaste = null;
-  pasteIntoEditor(target, data.getData("text/plain"), data.getData("text/html"), false, mode);
+  pasteIntoEditor(target, data.getData("text/plain"), data.getData("text/html"), false, mode, clipboardEventImage(data));
 });
 
 const formulaCopyReferences = /"(?:[^"]|"")*"|'(?:[^']|'')*'|(?<![\w.$])(\$?[A-Z]{1,3}|\$?[1-9]\d{0,6})(\s*:\s*)(\$?[A-Z]{1,3}|\$?[1-9]\d{0,6})(?![\w.$!(])|(?<![\w.$])(\$?)([A-Z]{1,3})(\$?)([1-9]\d{0,6})(?![\w.$!(])/gi;
@@ -6027,6 +6065,7 @@ function pasteSheetRange(content, mode = "all") {
     invalidateSheetCopy();
   }
   let pastedCells = 0;
+  const pastedImages = [];
   function pasteCell(y, x, sourceY, sourceX) {
     const id = colToName(c + x) + (r + y);
     if (fillSelection && (!isSelectedSheetCell(r + y, c + x, destination) ||
@@ -6042,8 +6081,15 @@ function pasteSheetRange(content, mode = "all") {
     } else if (mode === "values") writeCell(id, value);
     if (copyStyles) {
       const style = styles[sourceY]?.[sourceX];
-      if (style) sheetStyles[id] = { ...style };
+      if (style) {
+        sheetStyles[id] = { ...style };
+        if (style.image && mode === "all") pastedImages.push(id);
+      }
       else delete sheetStyles[id];
+    }
+    const displayFormat = content.displayFormats?.[sourceY]?.[sourceX];
+    if (displayFormat && mode === "all" && !sheetDetails.protected) {
+      (sheetStyles[id] ??= {}).numberFormat = displayFormat;
     }
   }
   if (fillSelection) {
@@ -6059,6 +6105,7 @@ function pasteSheetRange(content, mode = "all") {
       mergedRanges[colToName(shifted.c1) + shifted.r1] = shifted;
     }
   }
+  for (const id of pastedImages) sheetStyles[id].image = fitSpreadsheetPicture(id, sheetStyles[id].image);
   if (!fillSelection) {
     selectionAxis = null;
     separateHeaderSelection = null;
@@ -6071,6 +6118,7 @@ function pasteSheetRange(content, mode = "all") {
   else {
     updateSelection();
     refreshGrid();
+    if (pastedImages.length) applyGridDimensions();
   }
   const size = fillSelection && (cellSelection || visibleHeaderSelection()) ? pastedCells + " cells" :
     (endRow - r + 1) + " rows × " + (endCol - c + 1) + " columns";
@@ -6695,7 +6743,83 @@ function pasteTargetIsCurrent(target) {
     target.selectedCells === (cellSelection?.cells ?? separateHeaderSelection ?? undefined);
 }
 
-function pasteIntoEditor(target, text, html = "", systemOnly = false, mode = "all") {
+function clipboardEventImage(data) {
+  return Array.from(data.files || []).find(file => /^image\/(png|jpeg|gif|webp)$/.test(file.type)) || null;
+}
+
+function clipboardDataImage(element) {
+  const source = element?.getAttribute("src") || "";
+  const data = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/i.exec(source);
+  if (!data || data[2].length > Math.ceil(imageFileLimit * 4 / 3) + 4) return null;
+  try {
+    return new Blob([Uint8Array.from(atob(data[2]), character => character.charCodeAt(0))], { type: data[1] });
+  } catch {
+    return null;
+  }
+}
+
+function spreadsheetClipboardPictures(text, html, image) {
+  if (!image && !/<img\b/i.test(html)) return null;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const elements = Array.from(template.content.querySelectorAll("img"));
+  const table = template.content.querySelector("table");
+  if (table) inlineClipboardStyles(template);
+  for (const tag of template.content.querySelectorAll("style,script")) tag.remove();
+  const htmlText = template.content.textContent.trim();
+  const imageAddress = /^\s*(?:https?:|file:|data:image\/)[^\s]+\s*$/i.test(text);
+  if (!table && !htmlText && (elements.length || image && (!text.trim() || imageAddress))) {
+    const stored = imageFromElement(elements[0]);
+    const file = image || clipboardDataImage(elements[0]);
+    if (stored || file) return { stored, file };
+  }
+  if (!table) return null;
+  // A separate clipboard bitmap is often only a preview of the copied table.
+  // Decode actual embedded pictures and retain the HTML cells and formulas.
+  const pending = elements.flatMap(element => {
+    if (imageFromElement(element)) return [];
+    const file = clipboardDataImage(element);
+    return file ? [{ element, file }] : [];
+  });
+  return pending.length ? { template, pending } : null;
+}
+
+async function pasteSpreadsheetPictures(target, pictures, text, systemOnly, mode) {
+  const generation = menuPasteGeneration;
+  try {
+    if (pictures.template) {
+      for (const { element, file } of pictures.pending) {
+        if (sheetDetails.protected) {
+          element.remove();
+          continue;
+        }
+        try {
+          const picture = await loadOfficeRaster(file, element.alt || "Pasted image");
+          element.replaceWith(makeOfficeImage(picture));
+        } catch {
+          element.remove();
+        }
+      }
+      if (generation === menuPasteGeneration && pasteTargetIsCurrent(target)) {
+        pasteIntoEditor(target, text, pictures.template.innerHTML, systemOnly, mode);
+      }
+      return;
+    }
+    if (sheetDetails.protected) return protectedSheetMessage();
+    const picture = pictures.stored || await loadOfficeRaster(pictures.file, "Pasted image");
+    if (generation !== menuPasteGeneration || !pasteTargetIsCurrent(target)) return;
+    const previousLength = sheetStyles[target.cell]?.image?.src.length || 0;
+    if (JSON.stringify(workspaceData()).length - previousLength + picture.src.length + 512 > MAX_WORKSPACE_SIZE) {
+      setStatus("The workspace is too large to store this picture. Use a smaller image.");
+      return;
+    }
+    insertSpreadsheetImage(target.cell, picture);
+  } catch (error) {
+    setStatus(error.message || "Could not paste the image.");
+  }
+}
+
+function pasteIntoEditor(target, text, html = "", systemOnly = false, mode = "all", image = null) {
   if (!pasteTargetIsCurrent(target)) return;
   focusEditTarget(target);
   if (text.length > MAX_WORKSPACE_SIZE || html.length > MAX_WORKSPACE_SIZE) {
@@ -6708,8 +6832,14 @@ function pasteIntoEditor(target, text, html = "", systemOnly = false, mode = "al
     else setStatus("The clipboard has no text to paste.");
     return;
   }
+  const pictures = mode === "all" && spreadsheetClipboardPictures(text, html, image);
+  if (pictures) {
+    void pasteSpreadsheetPictures(target, pictures, text, systemOnly, mode);
+    return;
+  }
   const content = readSheetPaste(text, html, systemOnly);
-  if (content) pasteSheetRange(content, mode);
+  if (content?.cut && mode !== "all") setStatus("Paste cut cells using the All option.");
+  else if (content) pasteSheetRange(content, mode);
   else setStatus("The clipboard has no text or table to paste.");
 }
 
@@ -6720,11 +6850,11 @@ function pasteCopiedSheetCells(target, mode = "all") {
   pasteSheetRange(sheetClipboard, mode);
 }
 
-async function readSystemClipboard(includeImage = false, spreadsheet = false) {
+async function readSystemClipboard(includeImage = false, rawHtml = false) {
   const clipboard = navigator.clipboard;
   if (clipboard?.read) {
     let items;
-    if (spreadsheet) {
+    if (rawHtml) {
       try {
         items = await clipboard.read({ unsanitized: ["text/html"] });
       } catch (failure) {
@@ -6757,7 +6887,9 @@ let pendingSheetPaste = null;
 async function pasteFromMenu(target, fromSystem = false, mode = "all") {
   if (!pasteTargetIsCurrent(target)) return;
   if (target.mode === "excel") pendingSheetPaste = null;
-  if (target.mode === "excel" && !fromSystem && sheetClipboard && sheetCopyIsCurrent) {
+  const currentSheetCopy = target.mode === "excel" && !fromSystem && sheetCopyIsCurrent ? sheetClipboard : null;
+  const currentDocCopy = !fromSystem && documentCopyIsCurrent ? documentClipboard : null;
+  if (currentSheetCopy?.writePending) {
     if (sheetClipboard.cut && mode !== "all") {
       setStatus("Paste cut cells using the All option.");
       return;
@@ -6766,21 +6898,28 @@ async function pasteFromMenu(target, fromSystem = false, mode = "all") {
     return;
   }
   const generation = ++menuPasteGeneration;
-  if (!fromSystem && documentCopyIsCurrent && documentClipboard) {
-    pasteIntoEditor(target, documentClipboard.text, documentClipboard.html, false, mode);
+  if (target.mode === "word" && currentDocCopy) {
+    pasteIntoEditor(target, currentDocCopy.text, currentDocCopy.html, false, mode);
     return;
   }
   focusEditTarget(target);
   let clip, readFailed = false;
   try {
-    clip = await readSystemClipboard(false, target.mode === "excel");
+    clip = await readSystemClipboard(target.mode === "excel", target.mode === "excel");
   } catch {
     readFailed = true;
   }
   if (generation !== menuPasteGeneration || !pasteTargetIsCurrent(target)) return;
   if (!fromSystem && target.mode === "word" && clip) clip = currentDocumentRangeClipboard(clip.text, clip.html) || clip;
-  if (!fromSystem && !clip?.text && !clip?.html) {
-    clip = documentClipboard || (target.mode === "word" && sheetCopyIsCurrent ? sheetClipboard : clip);
+  if (!fromSystem && !clip?.text && !clip?.html && !clip?.image) {
+    if (currentSheetCopy && sheetClipboard === currentSheetCopy) {
+      if (currentSheetCopy.cut && mode !== "all") setStatus("Paste cut cells using the All option.");
+      else pasteCopiedSheetCells(target, mode);
+      return;
+    }
+    clip = currentDocCopy && documentClipboard === currentDocCopy ? currentDocCopy :
+      target.mode === "word" && sheetCopyIsCurrent ? sheetClipboard : clip;
+    if (clip) readFailed = false;
   }
   if (readFailed && target.mode === "excel") {
     pendingSheetPaste = { target, mode };
@@ -6788,7 +6927,7 @@ async function pasteFromMenu(target, fromSystem = false, mode = "all") {
       mode === "formatting" ? "formatting only" : "all") + ".");
     return;
   }
-  if (clip) pasteIntoEditor(target, clip.text, clip.html, fromSystem, mode);
+  if (clip) pasteIntoEditor(target, clip.text, clip.html, fromSystem, mode, clip.image);
   else if (readFailed) setStatus("Press Ctrl+V (or ⌘V on Mac) to paste directly at the selection.");
 }
 
@@ -7501,10 +7640,11 @@ function documentTablePixelValue(value, axis) {
 }
 
 function cleanDocumentBorder(value) {
-  const parts = /^(\d+(?:\.\d+)?)px (solid|double) (.+)$/.exec(value);
+  const parts = /^(\d+(?:\.\d+)?)(px|pt) (solid|double) (.+)$/.exec(value);
   if (!parts) return value === "hidden" || value === "none" ? "hidden" : "";
-  const color = clipboardColor(parts[3]);
-  return color && Number(parts[1]) <= 12 ? parts[1] + "px " + parts[2] + " " + color : "";
+  const color = clipboardColor(parts[4]);
+  const width = Number(parts[1]) * (parts[2] === "pt" ? pointsToPixels : 1);
+  return color && width <= 12 ? width + "px " + parts[3] + " " + color : "";
 }
 
 function preserveDocumentTableFormat(source, clean) {
@@ -11961,8 +12101,7 @@ byId("btn-insert-image").onclick = () => {
   insertImageInput.click();
 };
 
-function insertSpreadsheetImage(id, image) {
-  if (sheetDetails.protected) return protectedSheetMessage();
+function fitSpreadsheetPicture(id, image) {
   const { r, c } = parseId(id);
   const merge = mergedRanges[id];
   let width = 0, height = 0;
@@ -11971,7 +12110,12 @@ function insertSpreadsheetImage(id, image) {
   const picture = fittedOfficeImage(image, 245, 165);
   if (picture.width + 8 > width) columnWidths[c] = clampDimension("column", sheetDimension("column", c) + picture.width + 8 - width);
   if (picture.height + 8 > height) rowHeights[r] = clampDimension("row", sheetDimension("row", r) + picture.height + 8 - height);
-  (sheetStyles[id] ??= {}).image = picture;
+  return picture;
+}
+
+function insertSpreadsheetImage(id, image) {
+  if (sheetDetails.protected) return protectedSheetMessage();
+  (sheetStyles[id] ??= {}).image = fitSpreadsheetPicture(id, image);
   applyGridDimensions();
   updateFormatting("Image added to " + id + ".");
 }
@@ -12672,6 +12816,8 @@ function pdfTextFormat(note) {
 function addPdfSvgText(ink, note) {
   const format = pdfTextFormat(note);
   const baseline = note.baseline ?? note.source?.baseline ?? note.y + note.size * .84;
+  const fill = pdfTextFillBox(note);
+  if (fill) ink.append(pdfSvg("rect", { ...fill, fill: note.fill }));
   const label = pdfSvg("text", {
     x: note.x, y: baseline, fill: note.color, "font-family": format.family || "Arial, sans-serif",
     "font-size": note.size, "font-weight": format.bold ? 700 : 400,
@@ -13472,6 +13618,7 @@ function revisedPdfText(view, note, source, point, style) {
   const { x, y } = note || point;
   return arrangePdfNote({ page: view.number, x, y }, {
     ...style, ...(note?.url && { url: note.url }), ...(note?.format && { format: note.format }),
+    ...(note?.fill && { fill: note.fill }),
   }, view.viewport);
 }
 
@@ -13527,7 +13674,7 @@ function arrangePdfNote(note, style, pdfViewport) {
     x: Math.max(0, Math.min(note.x, pdfViewport.width - textWidth - 3)),
     y: Math.max(0, Math.min(note.y, pdfViewport.height - size * 1.2)),
   };
-  if (style.url) {
+  if (style.url || style.fill) {
     result.width = Math.min(textWidth + 3, pdfViewport.width - result.x);
     result.height = Math.min(size * 1.2, pdfViewport.height - result.y);
   }
@@ -14642,11 +14789,10 @@ async function preparePdfClipboardHtml(fragment) {
   for (const element of fragment.content.querySelectorAll("img")) {
     const source = element.getAttribute("src") || "";
     if (embedded.has(source) || imageFromElement(element)) continue;
-    const data = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/i.exec(source);
-    if (!data) continue;
+    const file = clipboardDataImage(element);
+    if (!file) continue;
     try {
-      const bytes = Uint8Array.from(atob(data[2]), character => character.charCodeAt(0));
-      const picture = await loadPdfClipboardPicture(new Blob([bytes], { type: data[1] }));
+      const picture = await loadPdfClipboardPicture(file);
       embedded.set(source, picture);
     } catch {
       // An invalid embedded image must not discard the accompanying text or cells.
@@ -14670,9 +14816,12 @@ async function pdfClipboardDraft(clip) {
     throw new Error("The clipboard selection is too large. Copy a smaller selection.");
   }
   const fragment = document.createElement("template");
-  let pictures;
+  let pictures, imageOnlyHtml = false;
   if (clip.html) {
     fragment.innerHTML = clip.html;
+    imageOnlyHtml = Boolean(fragment.content.querySelector("img") &&
+      !fragment.content.querySelector("table") && !firstClipboardText(fragment.content));
+    inlineClipboardStyles(fragment);
     pdfClipboardTableDimensions(fragment);
     pictures = await preparePdfClipboardHtml(fragment);
   }
@@ -14681,13 +14830,13 @@ async function pdfClipboardDraft(clip) {
     "img,a[href],h1,h2,h3,h4,h5,h6,strong,b,em,i,u,s,strike,del,ul,ol,blockquote,pre,[style]"
   );
   if (styled && (!clip.image || fragment.content.textContent.trim())) return { rich: fragment.content, pictures };
-  if (clip.image && (!clip.text?.trim() || /^\s*(?:https?:|file:|data:image\/)[^\s]+\s*$/i.test(clip.text))) {
+  if (clip.image && (imageOnlyHtml || !clip.text?.trim() || /^\s*(?:https?:|file:|data:image\/)[^\s]+\s*$/i.test(clip.text))) {
     return { file: clip.image };
   }
   if (clip.text?.includes("\t")) {
     const rows = readClipboardTable(clip.text);
     const width = rows[0]?.length || 0;
-    if (rows.length > 1 && width > 1 && rows.every(row => row.length === width)) {
+    if (width > 1 && rows.every(row => row.length === width)) {
       if (rows.length > MAX_ROWS || width > MAX_COLS) {
         throw new Error("The clipboard table is too large. Copy a smaller range.");
       }
@@ -14710,9 +14859,29 @@ async function pdfClipboardDraft(clip) {
   return { text: (clip.text || fragment.content.textContent).replace(/\r\n?/g, "\n") };
 }
 
+function pdfClipboardFill(element, boundary) {
+  for (let node = element; node && node !== boundary; node = node.parentElement) {
+    const color = clipboardColor(getComputedStyle(node).backgroundColor);
+    if (color) return color;
+  }
+  return "";
+}
+
+function pdfTextFillBox(note) {
+  return colorPattern.test(note.fill) && note.width > 0 && note.height > 0
+    ? { x: note.x, y: note.y, width: note.width, height: note.height } : null;
+}
+
 function pdfClipboardFont(element, scale) {
   const css = getComputedStyle(element);
-  const decoration = css.textDecorationLine === "none" ? "" : css.textDecorationLine;
+  const decorations = new Set();
+  for (let node = element; node; node = node.parentElement) {
+    for (const kind of getComputedStyle(node).textDecorationLine.split(" ")) {
+      if (kind === "underline" || kind === "line-through") decorations.add(kind);
+    }
+    if (node.tagName === "BODY") break;
+  }
+  const decoration = [...decorations].join(" ");
   const family = /mono|courier|consolas/i.test(css.fontFamily) ? "monospace"
     : /times|georgia|garamond|(?:^|,\s*)serif\b/i.test(css.fontFamily) ? "serif" : "Arial, sans-serif";
   return {
@@ -14722,7 +14891,7 @@ function pdfClipboardFont(element, scale) {
   };
 }
 
-function pdfClipboardTextRuns(node, range, project, scale) {
+function pdfClipboardTextRuns(node, range, project, scale, fill) {
   const style = pdfClipboardFont(node.parentElement, scale);
   const fontPixels = style.size / scale;
   const runs = [];
@@ -14730,7 +14899,7 @@ function pdfClipboardTextRuns(node, range, project, scale) {
     if (!text.trim() || right <= rect.left) return;
     const { x, y } = project(rect.left, rect.top);
     const baseline = y + (rect.height * scale - style.size) / 2 + style.size * .84;
-    runs.push({ ...style, x, y, baseline, width: (right - rect.left) * scale, height: rect.height * scale,
+    runs.push({ ...style, ...(fill && { fill }), x, y, baseline, width: (right - rect.left) * scale, height: rect.height * scale,
       textWidth: (right - rect.left) * scale, text: text.replace(/[\r\n]+/g, " ") });
   };
   range.selectNodeContents(node);
@@ -14818,10 +14987,8 @@ async function layoutPdfClipboardBlock(content, view, point, pictures) {
     cell.style.padding = "3px 7px";
     cell.style.whiteSpace = cell.hasAttribute("data-doc-nowrap") || cell.hasAttribute("data-doc-fit") ? "nowrap" : "pre-wrap";
     cell.style.overflowWrap = "anywhere";
-    for (const side of documentBorderEdges) {
-      const edge = "border" + side;
-      if (!cell.style[edge]) cell.style[edge] = "1px solid #aebbb1";
-    }
+    if (!cell.style.color && cell.dataset.docInk) cell.style.color = cell.dataset.docInk === "light" ? "#ffffff" : "#111111";
+    if (!cell.style.fontWeight && cell.hasAttribute("data-doc-style-header")) cell.style.fontWeight = "bold";
     if (Number(cell.dataset.docRotation)) {
       const span = document.createElement("span");
       span.style.cssText = "display:block;width:0;height:0;overflow:hidden";
@@ -14856,7 +15023,7 @@ async function layoutPdfClipboardBlock(content, view, point, pictures) {
       const css = getComputedStyle(element);
       const rotation = Number(element.dataset.docRotation) || 0;
       const cell = {
-        fill: clipboardColor(css.backgroundColor), align: css.textAlign, verticalAlign: css.verticalAlign, rotation,
+        fill: pdfClipboardFill(element, wrapper), align: css.textAlign, verticalAlign: css.verticalAlign, rotation,
         paddingX: parseFloat(css.paddingLeft) * scale, paddingY: parseFloat(css.paddingTop) * scale,
         fit: element.hasAttribute("data-doc-fit"), nowrap: element.hasAttribute("data-doc-nowrap"),
         edges: documentBorderEdges.map(side => {
@@ -14867,7 +15034,8 @@ async function layoutPdfClipboardBlock(content, view, point, pictures) {
       };
       const text = element.innerText.replace(/\r\n?/g, "\n");
       const first = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-      const child = first.nextNode();
+      let child = first.nextNode();
+      while (child && !child.data.trim()) child = first.nextNode();
       const font = pdfClipboardFont(child?.parentElement || element, scale);
       const note = { ...geometry, ...font, page: view.number, cell, text, requestedSize: font.size, runs: [] };
       cellNotes.set(element, note);
@@ -14881,7 +15049,8 @@ async function layoutPdfClipboardBlock(content, view, point, pictures) {
       const parent = node.parentElement;
       const owner = cellNotes.get(parent.closest("td,th"));
       if (owner?.cell.rotation || owner?.cell.fit || owner?.cell.nowrap) continue;
-      const runs = pdfClipboardTextRuns(node, range, project, scale);
+      const fill = pdfClipboardFill(parent, parent.closest("td,th") || wrapper);
+      const runs = pdfClipboardTextRuns(node, range, project, scale, fill);
       const url = webLinkUrl(parent.closest("a")?.getAttribute("href"));
       if (url) for (const run of runs) run.url = url;
       if (owner) owner.runs.push(...runs);
@@ -15080,10 +15249,13 @@ function pasteOnPdf(readClip) {
 
 pdfPasteButton.onclick = () => pasteOnPdf(async () => {
   const local = currentOfficePdfClipboard();
-  if (local) return local;
+  if (local?.writePending) return local;
   try {
-    return await readSystemClipboard(true);
+    const clip = await readSystemClipboard(true, true);
+    if (clip.html || clip.text || clip.image) return clip;
+    return local || clip;
   } catch {
+    if (local) return local;
     pdfScroll.focus({ preventScroll: true });
     pdfMessage.textContent = "Press Ctrl+V or Command+V to paste into the PDF.";
     return null;
@@ -15097,7 +15269,7 @@ document.addEventListener("paste", event => {
   const data = event.clipboardData;
   if (!data) return;
   const text = data.getData("text/plain"), html = data.getData("text/html");
-  const image = Array.from(data.files).find(file => /^image\/(png|jpeg|gif|webp)$/.test(file.type));
+  const image = clipboardEventImage(data);
   if (inline?.replacing && text) return;
   if (inline?.input.value && !html && !image && !/[\r\n\t]/.test(text)) return;
   event.preventDefault();
@@ -15109,8 +15281,7 @@ document.addEventListener("paste", event => {
   }
   const local = currentOfficePdfClipboard();
   const marker = /\bdata-office-(?:doc-)?copy=["']([\w-]+)["']/i.exec(html)?.[1];
-  const clip = local && !image && (marker && marker === local.stamp ||
-    !html && (!text || text.replace(/\r\n/g, "\n") === local.text.replace(/\r\n/g, "\n")))
+  const clip = local && !image && (marker && marker === local.stamp || !html && !text)
     ? local : { text, html, image };
   void pasteOnPdf(() => clip);
 });
@@ -15283,6 +15454,11 @@ async function copyPdfArea(view, box) {
       }
       for (const run of note.runs || [note]) {
         const format = pdfTextFormat(run);
+        const fill = pdfTextFillBox(run);
+        if (fill) {
+          context.fillStyle = run.fill;
+          context.fillRect(fill.x, fill.y, fill.width, fill.height);
+        }
         context.save();
         context.translate(run.x, run.baseline ?? run.source?.baseline ?? run.y + run.size * .84);
         if (run.angle) context.rotate(run.angle * Math.PI / 180);
@@ -15383,6 +15559,12 @@ async function drawPdfNote(writer, output, page, viewport, fontFor, note) {
   if (note.runs) {
     for (const run of note.runs) await drawPdfNote(writer, output, page, viewport, fontFor, run);
     return;
+  }
+  const fill = pdfTextFillBox(note);
+  if (fill) {
+    const [x, y] = viewport.convertToPdfPoint(fill.x, fill.y + fill.height);
+    page.drawRectangle({ x, y, width: fill.width / unit, height: fill.height / unit,
+      rotate: angle, color: pdfDrawColor(writer, note.fill) });
   }
   const url = note.url && webLinkUrl(note.url);
   if (url) addPdfLinkAnnotation(writer, output, page, viewport, note, url);
