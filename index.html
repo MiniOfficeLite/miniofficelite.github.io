@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v139-1">
+<meta name="office-lite-build" content="v140-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=93">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=93">
@@ -254,6 +254,7 @@
   #pdf-dialog[data-editing] .pdf-page { cursor: text; }
   #pdf-dialog:is([data-placing], [data-area-tool]) .pdf-page { cursor: crosshair; }
   #pdf-dialog[data-area-tool] .pdf-page { touch-action: none; }
+  #pdf-dialog[data-area-tool] .pdf-page button:not(.pdf-image-frame button) { cursor: crosshair; }
   .pdf-selection { position: absolute; outline: 2px dashed #146b51; outline-offset: -1px; background: transparent; pointer-events: none; }
   #pdf-dialog[data-placing] :is(.pdf-text-targets, .pdf-notes) button { pointer-events: none; }
   .pdf-notes > * { position: absolute; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; line-height: 1; background: transparent; font-family: Arial, sans-serif; white-space: pre; }
@@ -551,6 +552,9 @@
   #word-wrap { flex: 1; min-height: 0; overflow: auto; padding: 24px 18px; }
   #doc-page { width: 100%; max-width: 780px; min-height: 870px; margin: 0 auto; padding: clamp(24px, 7vw, 66px); border: 1px solid var(--line); border-radius: 4px; background: var(--paper); box-shadow: 0 3px 14px #1a402514; font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
   #doc-page { cursor: text; caret-color: var(--ink); }
+  #doc-page[data-manual-select] :is(td,th) { cursor: crosshair; }
+  #grid[data-manual-select] td { cursor: crosshair; }
+  :is(.pdf-text-form, #image-editor) button[aria-pressed="true"]:enabled:is(#pdf-manual-select, #image-manual-select) { color: var(--accent); background: var(--canvas); border-color: var(--accent); }
   #doc-page:focus { outline: none; }
   #doc-page :is(h1, h2, h3, h4, h5, h6) { line-height: 1.25; margin: .85em 0 .4em; font-weight: 700; }
   #doc-page :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
@@ -663,7 +667,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.139</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.140</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -752,9 +756,10 @@
     <option value="formatting">Formatting only</option>
   </select>
   <button id="sheet-link-tool" type="button" aria-haspopup="dialog">Add Link…</button>
+  <button id="sheet-manual-select" type="button" aria-pressed="false" title="Drag across cells without opening the cell editor">Manual Select</button>
+  <button id="sheet-select-all" type="button" title="Select all cells in the current sheet">Select All</button>
   <select id="sheet-select-scope" aria-label="Select">
     <option value="" selected disabled hidden>Select</option>
-    <option value="all">Select all cells</option>
     <option value="row">Select rows</option>
     <option value="column">Select columns</option>
     <option value="none">Deselect</option>
@@ -862,9 +867,10 @@
   <button data-doc-edit="copy" title="Copy selected text (Ctrl+C)">Copy</button>
   <button data-doc-edit="paste" title="Paste at the selection (Ctrl+V)">Paste</button>
   <button id="doc-link-tool" type="button" aria-haspopup="dialog">Add Link…</button>
+  <button id="doc-manual-select" type="button" aria-pressed="false" title="Drag across a rectangular range of table cells">Manual Select</button>
+  <button id="doc-select-all" type="button" title="Select the entire document">Select All</button>
   <select id="doc-select-scope" aria-label="Select">
     <option value="" selected disabled hidden>Select</option>
-    <option value="all">Select all document</option>
     <option value="row">Select rows</option>
     <option value="column">Select columns</option>
     <option value="table">Select entire table</option>
@@ -1266,6 +1272,8 @@
     <input id="pdf-text-size" type="number" min="6" max="72" value="14" aria-label="PDF text size in points">
     <input id="pdf-text-color" type="color" value="#111111" aria-label="PDF text color">
     <button id="pdf-paste" type="button" title="Paste from the clipboard (Ctrl+V)">Paste</button>
+    <button id="pdf-manual-select" type="button" aria-pressed="false" title="Drag to select an area on the PDF">Manual Select</button>
+    <button id="pdf-select-all" type="button" title="Select the entire visible PDF page">Select All</button>
     <button id="pdf-insert-image" type="button">Add Image…</button>
     <button id="pdf-link-tool" type="button" aria-haspopup="dialog">Add Link…</button>
     <button id="pdf-clear-selection" type="button" disabled>Clear selected content</button>
@@ -1297,6 +1305,8 @@
     <button id="image-camera-open" type="button" aria-haspopup="dialog" aria-controls="image-camera-dialog" title="Take a photo with your device camera">Take Photo…</button>
     <button id="image-resize" form="image-settings" class="primary" type="submit" disabled>Resize Image</button>
     <button id="image-crop" type="button" aria-controls="image-crop-options" aria-expanded="false" disabled title="Select the area to crop">Crop</button>
+    <button id="image-manual-select" type="button" aria-pressed="false" aria-controls="image-crop-options" disabled title="Drag to select part of the image">Manual Select</button>
+    <button id="image-select-all" type="button" disabled title="Select the complete image">Select All</button>
     <button id="image-dotted-slicer" type="button" aria-haspopup="dialog" aria-controls="image-room"
       title="Open Image Room and outline an area to copy">Dotted Slicer</button>
     <button id="image-rectangle-select" type="button" aria-haspopup="dialog" aria-controls="image-room"
@@ -4836,7 +4846,7 @@ function stopRangeDrag() {
 document.addEventListener("mouseup", stopRangeDrag);
 window.addEventListener("blur", stopRangeDrag);
 grid.addEventListener("dblclick", event => {
-  if (event.ctrlKey || event.metaKey || formulaPick?.input === document.activeElement) return;
+  if (grid.hasAttribute("data-manual-select") || event.ctrlKey || event.metaKey || formulaPick?.input === document.activeElement) return;
   const td = event.target.closest("td");
   if (td) editCell(td, td.dataset.id);
 });
@@ -4958,6 +4968,14 @@ function selectSheetScope(scope) {
 }
 
 runOnChoice(byId("sheet-select-scope"), selectSheetScope);
+byId("sheet-select-all").onclick = () => selectSheetScope("all");
+byId("sheet-manual-select").onclick = () => {
+  commitOpenCell();
+  const active = grid.toggleAttribute("data-manual-select");
+  byId("sheet-manual-select").setAttribute("aria-pressed", String(active));
+  excelWrap.focus({ preventScroll: true });
+  setStatus(active ? "Drag across the cells to select them. Choose Manual Select again to resume editing." : "Direct cell editing enabled.");
+};
 runOnChoice(byId("sheet-clear-scope"), choice => {
   if (choice === "editor") return clearActiveEditor();
   commitOpenCell();
@@ -5829,6 +5847,10 @@ function decodeSheetClipboard(text, html = "") {
 }
 
 function readSheetPaste(text, html, systemOnly = false) {
+  if (!systemOnly && documentCopyIsCurrent && documentClipboard &&
+      (documentClipboard.writePending || documentClipboard.systemWritten === false)) {
+    return decodeSheetClipboard(documentClipboard.text, documentClipboard.html);
+  }
   const local = sheetClipboard;
   if (local) {
     const marker = html.match(/\bdata-office-copy\s*=\s*(?:"([\w-]+)"|'([\w-]+)'|([\w-]+))/i);
@@ -6549,7 +6571,7 @@ function openEditMenu(x, y, target, trigger = null) {
   editMenu.style.left = Math.max(6, Math.min(x, window.innerWidth - editMenu.offsetWidth - 6)) + "px";
   editMenu.style.top = Math.max(6, Math.min(y, window.innerHeight - editMenu.offsetHeight - 6)) + "px";
   editButton.setAttribute("aria-expanded", "true");
-  editMenu.querySelector("button:not([hidden]):not(:disabled)")?.focus({ preventScroll: true });
+  if (!target.keepDocumentSelection) editMenu.querySelector("button:not([hidden]):not(:disabled)")?.focus({ preventScroll: true });
 }
 
 function closeEditMenu() {
@@ -6587,15 +6609,57 @@ grid.addEventListener("contextmenu", event => {
   openEditMenu(event.clientX, event.clientY, { ...captureEditTarget(), axis, ...(id && { cell: mergeOwners.get(id) || id }) });
 });
 
+let documentContextTarget = null;
+docPage.addEventListener("pointerdown", event => {
+  documentContextTarget = null;
+  if (event.button !== 2) return;
+  const target = captureEditTarget();
+  const range = currentDocumentRange();
+  const cell = event.target.closest("td,th");
+  const selectedCell = cell?.hasAttribute("data-doc-cell-selected");
+  const selectedText = range && !range.collapsed && (cell && range.intersectsNode(cell) ||
+    [...range.getClientRects()].some(rect => event.clientX >= rect.left && event.clientX <= rect.right &&
+      event.clientY >= rect.top && event.clientY <= rect.bottom));
+  if (selectedCell || selectedText) {
+    documentContextTarget = { ...target, keepDocumentSelection: true };
+    event.preventDefault();
+  }
+}, true);
+
 docPage.addEventListener("contextmenu", event => {
   if (event.button !== 2) return;
   event.preventDefault();
+  const preserved = documentContextTarget;
+  documentContextTarget = null;
+  if (preserved) {
+    focusEditTarget(preserved);
+    openEditMenu(event.clientX, event.clientY, { ...preserved, link: event.target.closest("a[href]") });
+    return;
+  }
   const cell = event.target.closest("td, th");
   if (cell && !cell.hasAttribute("data-doc-cell-selected") && activeDocumentTable()?.cell !== cell) {
     selectDocumentTableCell(cell);
   }
   openEditMenu(event.clientX, event.clientY, { ...captureEditTarget(), link: event.target.closest("a[href]") });
 });
+
+editMenu.addEventListener("mousedown", event => {
+  if (menuTarget?.keepDocumentSelection && event.button === 0) event.preventDefault();
+});
+document.addEventListener("keydown", event => {
+  if (!menuTarget?.keepDocumentSelection || editMenu.contains(document.activeElement)) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    focusEditTarget(closeEditMenu());
+  } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+    event.preventDefault();
+    event.stopPropagation();
+    const items = Array.from(editMenu.querySelectorAll("button:not([hidden]):not(:disabled)"));
+    const item = ["ArrowUp", "End"].includes(event.key) ? items.at(-1) : items[0];
+    item?.focus({ preventScroll: true });
+  }
+}, true);
 
 // Assigned Spreadsheet, Document and PDF context menus run on their own surfaces first.
 document.addEventListener("contextmenu", event => event.preventDefault());
@@ -6898,7 +6962,7 @@ async function pasteFromMenu(target, fromSystem = false, mode = "all") {
     return;
   }
   const generation = ++menuPasteGeneration;
-  if (target.mode === "word" && currentDocCopy) {
+  if (currentDocCopy && (target.mode === "word" || currentDocCopy.writePending || currentDocCopy.systemWritten === false)) {
     pasteIntoEditor(target, currentDocCopy.text, currentDocCopy.html, false, mode);
     return;
   }
@@ -6946,6 +7010,7 @@ function copyDocumentFromToolbar(target, action) {
   const content = rememberDocumentTextCopy(target.range);
   if (!content) return;
   const copied = copyThroughBrowserEvent(content, docPage);
+  content.systemWritten = copied;
   focusEditTarget(target);
   if (!copied) writeDocumentToSystemClipboard(content);
   if (action === "cut") document.execCommand("delete");
@@ -7093,13 +7158,18 @@ function documentTableLayout(table) {
 
 function activeDocumentTable(range = currentDocumentRange() || lastDocRange) {
   if (docTableEnd && docPage.contains(docTableEnd)) {
-    return { table: docTableEnd.closest("table"), cell: docTableAnchor, end: docTableEnd, bounds: docTableBoundsOverride };
+    return { table: docTableEnd.closest("table"), cell: docTableAnchor, end: docTableEnd, bounds: docTableBoundsOverride, explicit: true };
   }
-  const cell = range && docPage.contains(range.commonAncestorContainer) ? documentRangeElement(range).closest("td, th") : null;
-  const table = cell?.closest("table");
+  if (!range || !docPage.contains(range.commonAncestorContainer)) return null;
+  const common = range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
+  const cell = documentRangeElement(range).closest("td, th");
+  const table = range.collapsed ? cell?.closest("table") : common.closest("table");
   if (!table || !docPage.contains(table)) return null;
-  const end = range.collapsed ? cell : documentRangeEndCell(range, table) || cell;
-  return { table, cell, end };
+  if (range.collapsed) return { table, cell, end: cell };
+  const end = documentRangeEndCell(range, table);
+  if (cell?.closest("table") === table && end) return { table, cell, end };
+  const selected = Array.from(table.rows).flatMap(row => Array.from(row.cells)).filter(item => range.intersectsNode(item));
+  return selected.length ? { table, cell: selected[0], end: selected.at(-1) } : null;
 }
 
 function documentTableForTools(range) {
@@ -7266,6 +7336,82 @@ docPage.addEventListener("pointerdown", event => {
   if (currentDocumentRange() && !selection.isCollapsed) selection.removeAllRanges();
 });
 
+let documentManualDrag = null;
+let suppressDocumentManualClick = false;
+
+function setDocumentManualSelection(active) {
+  docPage.toggleAttribute("data-manual-select", active);
+  byId("doc-manual-select").setAttribute("aria-pressed", String(active));
+}
+
+byId("doc-manual-select").onclick = () => {
+  const active = !docPage.hasAttribute("data-manual-select");
+  setDocumentManualSelection(active);
+  focusEditTarget(captureEditTarget());
+  setStatus(active ? "Drag across table cells to select a range. Choose Manual Select again to edit text." : "Direct document editing enabled.");
+};
+byId("doc-select-all").onclick = () => selectDocumentScope("all");
+
+docPage.addEventListener("pointerdown", event => {
+  suppressDocumentManualClick = false;
+  if (!docPage.hasAttribute("data-manual-select") || event.button !== 0 || !event.isPrimary ||
+      event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+  const cell = event.target.closest("td,th");
+  const table = cell?.closest("table");
+  if (!table) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  try {
+    selectDocumentTableCell(cell);
+    const layout = documentTableLayout(table);
+    documentManualDrag = { pointer: event.pointerId, table, layout, first: cell, last: cell };
+    showDocumentTableSelection(layout, cell, cell);
+    suppressDocumentManualClick = true;
+    docPage.setPointerCapture(event.pointerId);
+    showDocumentResizeGuide(null);
+    refreshDocumentTableTools();
+  } catch (error) {
+    documentManualDrag = null;
+    setStatus(error.message);
+  }
+}, true);
+
+docPage.addEventListener("pointermove", event => {
+  const drag = documentManualDrag;
+  if (!drag || drag.pointer !== event.pointerId) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const scroller = byId("word-wrap");
+  const rect = scroller.getBoundingClientRect();
+  if (event.clientY < rect.top + 18) scroller.scrollTop -= 22;
+  else if (event.clientY > rect.bottom - 18) scroller.scrollTop += 22;
+  const cell = document.elementFromPoint(event.clientX, Math.max(rect.top + 2,
+    Math.min(rect.bottom - 2, event.clientY)))?.closest("td,th");
+  if (cell?.closest("table") !== drag.table || cell === drag.last) return;
+  drag.last = cell;
+  const bounds = showDocumentTableSelection(drag.layout, drag.first, cell);
+  refreshDocumentTableTools();
+  setStatus("Selected " + (bounds.endRow - bounds.row) + " rows × " + (bounds.endColumn - bounds.column) + " columns.");
+}, true);
+
+docPage.addEventListener("pointerup", event => {
+  if (documentManualDrag?.pointer !== event.pointerId) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  documentManualDrag = null;
+}, true);
+for (const name of ["pointercancel", "lostpointercapture"]) {
+  docPage.addEventListener(name, event => {
+    if (documentManualDrag?.pointer === event.pointerId) documentManualDrag = null;
+  });
+}
+docPage.addEventListener("click", event => {
+  if (!suppressDocumentManualClick) return;
+  suppressDocumentManualClick = false;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+
 docPage.addEventListener("input", () => {
   if (!documentCaretParagraph) return;
   if (!docPage.contains(documentCaretParagraph) || !isEmptyDocumentCaretParagraph(documentCaretParagraph)) {
@@ -7347,6 +7493,7 @@ docPage.addEventListener("input", () => {
 function selectDocumentScope(scope) {
   const range = currentDocumentRange() || lastDocRange;
   if (scope === "all" || scope === "none") {
+    setDocumentManualSelection(false);
     const selection = document.getSelection();
     resetDocumentTableSelection();
     if (scope === "all") {
@@ -7687,10 +7834,10 @@ function cellsInDocumentBounds(layout, bounds) {
 function showDocumentTableSelection(layout, first, last, explicitBounds = null) {
   const bounds = explicitBounds || documentTableBounds({ cell: first, end: last }, layout);
   if (!bounds) return null;
+  const selected = new Set(extendDocumentBounds(layout, bounds));
   docTableAnchor = first;
   docTableEnd = last;
-  docTableBoundsOverride = explicitBounds;
-  const selected = new Set(cellsInDocumentBounds(layout, bounds));
+  docTableBoundsOverride = bounds;
   for (const cell of layout.cells) cell.node.toggleAttribute("data-doc-cell-selected", selected.has(cell));
   return bounds;
 }
@@ -8394,7 +8541,7 @@ function currentDocumentRangeClipboard(text, html) {
 
 function copyDocumentCellRange(editTarget, action, event) {
   const target = editTarget.docTable;
-  if (!target || (target.cell === target.end && !docTableEnd && !editTarget.range?.collapsed)) return false;
+  if (!target || (target.cell === target.end && !target.explicit && !editTarget.range?.collapsed)) return false;
   try {
     const content = rangeClipboardContent(target);
     if (!content) return false;
@@ -8414,8 +8561,10 @@ function copyDocumentCellRange(editTarget, action, event) {
     if (event?.clipboardData) {
       event.preventDefault();
       putSheetOnClipboard(event.clipboardData, content);
+      content.systemWritten = true;
     } else {
-      if (!copyThroughBrowserEvent(content, docPage)) writeDocumentToSystemClipboard(content);
+      content.systemWritten = copyThroughBrowserEvent(content, docPage);
+      if (!content.systemWritten) writeDocumentToSystemClipboard(content);
     }
     if (action === "cut") {
       const next = target.table.cloneNode(true);
@@ -8424,7 +8573,7 @@ function copyDocumentCellRange(editTarget, action, event) {
       }
       const { row, column } = content.bounds;
       if (!replaceDocumentTable(target.table, next, row, column, content.bounds)) return true;
-    } else if (!event && !docTableEnd) {
+    } else if (!event) {
       focusEditTarget(editTarget);
     }
     setStatus((action === "cut" ? "Cut " : "Copied ") + content.rows + " × " + content.columns + " table cells.");
@@ -8437,12 +8586,16 @@ function copyDocumentCellRange(editTarget, action, event) {
 }
 
 function writeDocumentToSystemClipboard(content) {
+  content.systemWritten = false;
   if (navigator.clipboard?.write && typeof ClipboardItem === "function") {
     const item = new ClipboardItem({
       "text/plain": new Blob([content.text], { type: "text/plain" }),
       "text/html": new Blob([content.html], { type: "text/html" })
     });
-    navigator.clipboard.write([item]).catch(() => {});
+    content.writePending = true;
+    navigator.clipboard.write([item]).then(() => { content.systemWritten = true; }).catch(() => {}).finally(() => {
+      content.writePending = false;
+    });
   }
 }
 
@@ -8466,6 +8619,7 @@ for (const action of ["copy", "cut"]) {
     if (!content || !event.clipboardData) return;
     event.preventDefault();
     putSheetOnClipboard(event.clipboardData, content);
+    content.systemWritten = true;
     if (action === "cut") {
       document.execCommand("delete");
       saveLocal();
@@ -12563,6 +12717,7 @@ let pdfViewPreparation;
 let pdfImageTransformOpen = false;
 let pdfImageClipboard = null;
 let pdfAreaDrag = null;
+let pdfManualSelection = false;
 let pdfObjectGesture = null;
 const pdfTextSize = byId("pdf-text-size");
 const pdfTextColor = byId("pdf-text-color");
@@ -12740,7 +12895,10 @@ function refreshPdfControls() {
   const canClearSelection = hasSelection && !pdfSelectedNote?.clear;
   clearSelection.textContent = pdfImageClipboard && !canClearSelection ? "Clear Cut Clipboard" : "Clear selected content";
   clearSelection.disabled = pdfBusy || (!canClearSelection && !pdfImageClipboard);
-  pdfDialog.toggleAttribute("data-area-tool", Boolean(editing && pdfAreaDrag?.active));
+  const manual = byId("pdf-manual-select");
+  manual.disabled = byId("pdf-select-all").disabled = busy || !editing || !ready || !pdfSession?.canModifyContents;
+  manual.setAttribute("aria-pressed", String(Boolean(editing && pdfManualSelection)));
+  pdfDialog.toggleAttribute("data-area-tool", Boolean(editing && (pdfManualSelection || pdfAreaDrag?.active)));
   byId("pdf-remove-text").hidden = !pdfSelectedNote?.source;
   byId("pdf-remove-text").disabled = pdfBusy;
   byId("pdf-cancel-text").hidden = !pdfSelectedNote && !pdfSelectedSource && !pdfPendingNote;
@@ -13278,6 +13436,7 @@ function setPdfEditMode(edit) {
   if (!finishPdfInlineEntry(true)) return;
   hideLinkPreview();
   pdfEditing = Boolean(edit && pdfSession?.canAnnotate);
+  if (!pdfEditing) pdfManualSelection = false;
   pdfOriginal = false;
   resetPdfText();
   displayPdfNotes();
@@ -14135,7 +14294,7 @@ function displayPdfArea(view) {
 }
 
 function startPdfArea(view, event) {
-  if (event.button !== 0 || !event.shiftKey || !view.rendered || !pdfEditing || pdfOriginal || pdfBusy ||
+  if (event.button !== 0 || (!event.shiftKey && !pdfManualSelection) || !view.rendered || !pdfEditing || pdfOriginal || pdfBusy ||
       pdfPendingNote || !pdfSession.canModifyContents || event.target.closest(".pdf-page-entry")) return;
   if (!finishPdfInlineEntry(true)) return;
   const point = pdfPagePoint(view, event);
@@ -14203,6 +14362,15 @@ function finishPdfArea(view, event) {
     finishPdfText(pdfHelpText());
     return;
   }
+  selectPdfPageArea(view, cover);
+}
+
+function selectPdfPageArea(view, cover) {
+  const previous = pdfEditView;
+  pdfSelectedNote = pdfSelectedSource = null;
+  pdfImageTransformOpen = false;
+  clearPdfObjectGesture();
+  if (previous) previous.imageFrame.hidden = true;
   const size = Math.min(18, cover.height * .8);
   pdfEditView = view;
   pdfSelectedSource = {
@@ -14214,9 +14382,25 @@ function finishPdfArea(view, event) {
   pdfTextSize.value = Math.max(6, Math.round(size));
   pdfTextColor.value = "#111111";
   refreshPdfControls();
-  displayPdfArea(view);
+  updatePdfSelection();
   pdfMessage.textContent = "Area selected. Double-click to type, or right-click for replacement options.";
 }
+
+byId("pdf-manual-select").onclick = () => {
+  if (!finishPdfInlineEntry(true)) return;
+  pdfManualSelection = !pdfManualSelection;
+  refreshPdfControls();
+  pdfScroll.focus({ preventScroll: true });
+  pdfMessage.textContent = pdfManualSelection ? "Drag across the PDF page to select an area." : pdfHelpText();
+};
+byId("pdf-select-all").onclick = () => {
+  if (!pdfEditing || pdfOriginal || pdfBusy || !pdfSession?.canModifyContents || !finishPdfInlineEntry(true)) return;
+  const view = visiblePdfPageTarget(pdfPasteAnchor)?.view;
+  if (!view) return;
+  selectPdfPageArea(view, { x: 0, y: 0, width: view.viewport.width, height: view.viewport.height });
+  pdfScroll.focus({ preventScroll: true });
+  pdfMessage.textContent = "Selected all of page " + view.number + ".";
+};
 
 function withPdfReplacement(previous, replacement) {
   return previous ? pdfSession.notes.map(note => note === previous ? replacement : note) : [...pdfSession.notes, replacement];
@@ -14358,7 +14542,7 @@ function canTransformPdfImage(view, note) {
 }
 
 function startPdfObjectGesture(view, note, event, handle = "move") {
-  if (event.button !== 0 || event.shiftKey || !event.isPrimary || !canMovePdfObject(view, note)) return;
+  if (event.button !== 0 || event.shiftKey || pdfManualSelection || !event.isPrimary || !canMovePdfObject(view, note)) return;
   if (pdfInlineEntry?.input.value.trim()) selectPdfText(view, null, note);
   event.stopPropagation();
   if (handle !== "move") event.preventDefault();
@@ -15182,19 +15366,26 @@ function openPdfPageMenu(view, event, element) {
   const area = pdfEditView === view ? pdfSelectedSource?.cover : null;
   const inArea = area && point.x >= area.x && point.x <= area.x + area.width &&
     point.y >= area.y && point.y <= area.y + area.height;
-  if (target && !pdfPendingNote && target.getAttribute("aria-pressed") !== "true") {
+  const keepArea = inArea && pdfSelectedSource.index == null && !pdfSelectedNote;
+  if (!keepArea && target && !pdfPendingNote && target.getAttribute("aria-pressed") !== "true") {
     target.click();
   } else if (!target && !inArea && !pdfPendingNote && (pdfSelectedNote || pdfSelectedSource) &&
       !element.closest(".pdf-image-frame")) {
     finishPdfText(pdfHelpText());
   }
   pdfPasteAnchor = { view, ...point };
-  const image = pdfImageAtPoint(view, point, target);
+  const image = keepArea ? null : pdfImageAtPoint(view, point, target);
   openEditMenu(event.clientX, event.clientY, { mode: "pdf", view, image });
   return true;
 }
 
 pdfScroll.addEventListener("keydown", event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" &&
+      !event.target.closest("input,textarea,[contenteditable]") && !byId("pdf-select-all").disabled) {
+    event.preventDefault();
+    byId("pdf-select-all").click();
+    return;
+  }
   if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
   const target = visiblePdfPageTarget(pdfPasteAnchor);
   if (!target) return;
@@ -16777,7 +16968,7 @@ restorePdfTabPreference();
   }, { once: true });
 })();
 </script>
-<script src="./image-editor-v126.js?v=132"></script>
+<script src="./image-editor-v140.js?v=140"></script>
 <script src="./image-room-v126.js?v=129"></script>
 </body>
 </html>
