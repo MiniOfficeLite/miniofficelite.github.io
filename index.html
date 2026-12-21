@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v143-1">
+<meta name="office-lite-build" content="v144-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -251,7 +251,7 @@
   .pdf-text-targets, .pdf-ink, .pdf-notes, .pdf-source-links { pointer-events: none; }
   .pdf-history { display: flex; gap: 5px; }
   .pdf-text-targets button { position: absolute; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; pointer-events: auto; cursor: text; }
-  .pdf-text-targets button:hover, .pdf-text-targets button:focus-visible, .pdf-text-targets button[aria-pressed="true"] { outline: 1px dashed #126347; outline-offset: 0; background: transparent; }
+  .pdf-text-targets button:focus-visible, .pdf-text-targets button[aria-pressed="true"] { outline: 1px dashed #126347; outline-offset: 0; background: transparent; }
   #pdf-dialog[data-editing] .pdf-page { cursor: text; }
   #pdf-dialog:is([data-placing], [data-area-tool]) .pdf-page { cursor: crosshair; }
   #pdf-dialog[data-area-tool] .pdf-page { touch-action: none; }
@@ -273,7 +273,7 @@
   .pdf-web-link { display: block; position: absolute; pointer-events: auto; cursor: pointer; }
   .pdf-web-link:hover, .pdf-web-link:focus-visible { outline: 1px dashed #1657b8; }
   #pdf-dialog[data-editing] .pdf-source-links a { pointer-events: none; }
-  .pdf-notes button:hover, .pdf-notes button[aria-pressed="true"] { outline: 1px dashed #126347; background: transparent; }
+  .pdf-notes button[aria-pressed="true"] { outline: 1px dashed #126347; background: transparent; }
   .pdf-notes .pdf-link-hit { cursor: move; touch-action: none; }
   #grid a[href] { color: var(--accent); text-decoration: underline; }
   .pdf-notes .pdf-image-hit, .pdf-notes .pdf-image-hit:hover, .pdf-notes .pdf-image-hit:focus-visible {
@@ -670,7 +670,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.143</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.144</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1712,7 +1712,7 @@
       <button type="button" data-image-handle="ne" aria-label="Resize image from top right"></button>
       <button type="button" data-image-handle="sw" aria-label="Resize image from bottom left"></button>
       <button type="button" data-image-handle="se" aria-label="Resize image from bottom right"></button>
-      <button type="button" data-image-handle="rotate" aria-label="Tilt image" title="Drag to tilt"><span aria-hidden="true">↻</span></button>
+      <button type="button" data-image-handle="rotate" aria-label="Tilt image"><span aria-hidden="true">↻</span></button>
     </div>
   </div>
 </template>
@@ -2166,7 +2166,7 @@ const fileShortcuts = document.querySelectorAll("[data-file-shortcut]");
 
 const hoverHelpControls = [
   ":is(.topbar, .ribbon, .formula-bar, .workbook-bar, .status-bar, .pdf-toolbar, .pdf-text-form, .welcome-actions, #edit-menu) :is(button, select, summary, input[type='range'], input[type='color'])",
-  "#grid [title], #current-file-name[title], #save-state[title], #cell-label[title], #pdf-file-name[title], .pdf-notes [title], .pdf-text-targets [title], #link-preview-url[title]",
+  "#grid [title], #current-file-name[title], #save-state[title], #cell-label[title], #pdf-file-name[title], #link-preview-url[title]",
 ].join(", ");
 const hoverHelp = byId("office-hover-help");
 let hoverTarget, hoverTitle, hoverTimer;
@@ -2225,7 +2225,7 @@ document.addEventListener("pointerover", event => {
 document.addEventListener("pointerout", event => {
   if (hoverTarget && !hoverTarget.contains(event.relatedTarget)) clearHoverHelp();
 });
-document.addEventListener("pointerdown", hideHoverHelp);
+document.addEventListener("pointerdown", hideHoverHelp, true);
 document.addEventListener("scroll", hideHoverHelp, true);
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") hideHoverHelp();
@@ -13120,7 +13120,6 @@ function displayPdfNotes(view = null) {
     positionPdfControl(button, source?.cover || note, viewport);
     if (note.image) {
       button.className = "pdf-image-hit";
-      button.title = "Drag to move. Double-click to resize or rotate.";
       positionPdfImageControl(button, pdfObjectGeometry(view, note), viewport);
       button.onpointerdown = event => startPdfObjectGesture(view, note, event);
       button.onkeydown = event => nudgePdfImage(view, note, event);
@@ -13132,8 +13131,6 @@ function displayPdfNotes(view = null) {
     view.selectionItems.set(note, button);
     if (view.linkLabels.has(note)) {
       button.className = "pdf-link-hit";
-      button.dataset.linkUrl = note.url;
-      button.title = "Drag to move the link. Double-click to edit its text.";
       button.onpointerdown = event => startPdfObjectGesture(view, note, event);
       positionPdfLink(view, note, pdfObjectGeometry(view, note));
     }
@@ -13175,7 +13172,6 @@ function displayPdfSourceLinks(view, annotations) {
     link.setAttribute("aria-label", annotation.contentsObj?.str || href);
     const box = { x, y, width, height };
     positionPdfControl(link, box, viewport);
-    view.sourceLinks.push({ link, box });
     linkLayer.append(link);
   }
 }
@@ -13374,7 +13370,7 @@ async function preparePdfViews() {
       const view = {
         number, element, canvas: element.querySelector("canvas"), ink: element.querySelector(".pdf-ink"),
         targets: element.querySelector(".pdf-text-targets"), notes: element.querySelector(".pdf-notes"),
-        linkLayer: element.querySelector(".pdf-source-links"), sourceLinks: [],
+        linkLayer: element.querySelector(".pdf-source-links"),
         entry: element.querySelector(".pdf-page-entry"),
         selection: element.querySelector(".pdf-selection"), imageFrame: element.querySelector(".pdf-image-frame"),
         imageItems: new Map(), linkLabels: new Map(), selectionItems: new Map(), regions: [],
@@ -14211,7 +14207,6 @@ function pdfTextHitBox(region, note) {
 }
 
 function bindPdfTextTarget(button, view, region, note = null) {
-  button.title = "Click to position the text cursor or drag to select letters.";
   button.onclick = () => selectPdfText(view, region, note);
   button.onpointerdown = event => {
     if (event.button !== 0 || event.pointerType === "touch" || !event.isPrimary || event.shiftKey ||
@@ -14419,7 +14414,7 @@ byId("sheet-link-tool").onclick = byId("doc-link-tool").onclick = () => showOffi
 
 const linkPreview = byId("link-preview");
 const previewOpenLink = byId("link-preview-open");
-const previewLinkSelector = "#grid a[href], #doc-page a[href], .pdf-web-link, .pdf-link-hit[data-link-url]";
+const previewLinkSelector = "#grid a[href], #doc-page a[href], .pdf-web-link";
 let previewLinkSource = null;
 let previewCloseTimer = 0;
 
@@ -14435,7 +14430,11 @@ function delayLinkPreviewClose() {
 }
 
 function showLinkPreview(source) {
-  const href = safeDocumentLink(source?.getAttribute("href") || source?.dataset.linkUrl);
+  if (source?.closest("#pdf-dialog[data-editing] .pdf-page")) {
+    hideLinkPreview();
+    return;
+  }
+  const href = safeDocumentLink(source?.getAttribute("href"));
   if (!href) {
     delayLinkPreviewClose();
     return;
@@ -14459,24 +14458,16 @@ function showLinkPreview(source) {
   linkPreview.style.top = top + "px";
 }
 
-function findLinkUnderPointer(event) {
-  const source = event.target.closest(previewLinkSelector);
-  if (source) return source;
-  if (!pdfEditing || pdfOriginal || pdfPendingNote || pdfBusy) return null;
-  const page = event.target.closest(".pdf-page");
-  const view = page && pdfViews[Number(page.dataset.page) - 1];
-  if (!view?.sourceLinks.length) return null;
-  const { x, y } = pdfPagePoint(view, event);
-  return view.sourceLinks.find(({ box }) =>
-    x >= box.x && y >= box.y && x <= box.x + box.width && y <= box.y + box.height)?.link;
-}
-
 function updateLinkPreviewAtPointer(event) {
+  if (event.target.closest("#pdf-dialog[data-editing] .pdf-page")) {
+    hideLinkPreview();
+    return;
+  }
   if (event.buttons || event.pointerType === "touch") return;
   if (linkPreview.contains(event.target)) {
     clearTimeout(previewCloseTimer);
     previewCloseTimer = 0;
-  } else showLinkPreview(findLinkUnderPointer(event));
+  } else showLinkPreview(event.target.closest(previewLinkSelector));
 }
 document.addEventListener("pointerover", updateLinkPreviewAtPointer);
 document.addEventListener("pointermove", updateLinkPreviewAtPointer);
