@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v141-1">
+<meta name="office-lite-build" content="v142-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -267,6 +267,7 @@
     caret-color: currentColor; resize: none; overflow: hidden; line-height: 1.22;
   }
   .pdf-page-entry:focus { outline: 0; }
+  .pdf-page-entry { user-select: text; cursor: text; }
   .pdf-page-entry[data-replacing] { overflow: auto; outline: 1px dotted #146b51; outline-offset: 1px; }
   .pdf-web-link { display: block; position: absolute; pointer-events: auto; cursor: pointer; }
   .pdf-web-link:hover, .pdf-web-link:focus-visible { outline: 1px dashed #1657b8; }
@@ -668,7 +669,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.141</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.142</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1726,6 +1727,7 @@
   <button type="button" role="menuitem" data-edit="cut" tabindex="-1"><span>Cut</span><span class="shortcut" aria-hidden="true">Ctrl+X</span></button>
   <button type="button" role="menuitem" data-edit="copy" tabindex="-1"><span>Copy</span><span class="shortcut" aria-hidden="true">Ctrl+C</span></button>
   <button type="button" role="menuitem" data-edit="paste" data-pdf-edit="pdf-paste" tabindex="-1"><span>Paste</span><span class="shortcut" aria-hidden="true">Ctrl+V</span></button>
+  <button type="button" role="menuitem" data-pdf-edit="pdf-select-text" tabindex="-1" hidden>Select text</button>
   <button type="button" role="menuitem" data-edit="paste-copied" tabindex="-1" hidden>Paste copied cells</button>
   <button type="button" role="menuitem" data-edit="paste-values" tabindex="-1" hidden>Paste values</button>
   <button type="button" role="menuitem" data-edit="paste-formatting" tabindex="-1" hidden>Paste formatting</button>
@@ -6468,6 +6470,10 @@ function captureEditTarget() {
 
 function focusEditTarget(target) {
   if (target.mode === "pdf") {
+    if (target.pdfTextSelection) {
+      restorePdfTextSelection(target.pdfTextSelection);
+      return;
+    }
     pdfScroll.focus({ preventScroll: true });
     return;
   }
@@ -6496,6 +6502,20 @@ function openEditMenu(x, y, target, trigger = null) {
   for (const button of editMenu.querySelectorAll("button")) {
     if (target.mode === "pdf") {
       const command = button.dataset.pdfEdit;
+      const action = button.dataset.edit;
+      if (target.pdfTextSelection) {
+        const selection = target.pdfTextSelection;
+        button.hidden = !["copy", "paste", "select-all"].includes(action);
+        button.disabled = button.hidden || (action === "copy" &&
+          (!pdfSession?.canCopy || selection.start === selection.end));
+        if (action === "paste") button.querySelector("span").textContent = "Paste";
+        continue;
+      }
+      if (action === "copy" || command === "pdf-select-text") {
+        button.hidden = !target.pdfTextBlock;
+        button.disabled = button.hidden || (action === "copy" && !pdfSession?.canCopy);
+        continue;
+      }
       if (command === "pdf-paste" && button.dataset.edit === "paste") button.querySelector("span").textContent = "Paste";
       if (command === "pdf-select-image") {
         button.hidden = button.disabled = !target.image;
@@ -6572,7 +6592,7 @@ function openEditMenu(x, y, target, trigger = null) {
   editMenu.style.left = Math.max(6, Math.min(x, window.innerWidth - editMenu.offsetWidth - 6)) + "px";
   editMenu.style.top = Math.max(6, Math.min(y, window.innerHeight - editMenu.offsetHeight - 6)) + "px";
   editButton.setAttribute("aria-expanded", "true");
-  if (!target.keepDocumentSelection) editMenu.querySelector("button:not([hidden]):not(:disabled)")?.focus({ preventScroll: true });
+  if (!target.keepDocumentSelection && !target.pdfTextSelection) editMenu.querySelector("button:not([hidden]):not(:disabled)")?.focus({ preventScroll: true });
 }
 
 function closeEditMenu() {
@@ -6645,10 +6665,10 @@ docPage.addEventListener("contextmenu", event => {
 });
 
 editMenu.addEventListener("mousedown", event => {
-  if (menuTarget?.keepDocumentSelection && event.button === 0) event.preventDefault();
+  if ((menuTarget?.keepDocumentSelection || menuTarget?.pdfTextSelection) && event.button === 0) event.preventDefault();
 });
 document.addEventListener("keydown", event => {
-  if (!menuTarget?.keepDocumentSelection || editMenu.contains(document.activeElement)) return;
+  if ((!menuTarget?.keepDocumentSelection && !menuTarget?.pdfTextSelection) || editMenu.contains(document.activeElement)) return;
   if (event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
@@ -6689,7 +6709,12 @@ editButton.onclick = () => {
 };
 
 document.addEventListener("pointerdown", event => {
-  if (menuTarget && !editMenu.contains(event.target) && !editButton.contains(event.target)) closeEditMenu();
+  if (menuTarget && !editMenu.contains(event.target) && !editButton.contains(event.target)) {
+    const target = closeEditMenu();
+    const selection = target.pdfTextSelection;
+    if (selection && pdfInlineEntry === selection.entry && document.activeElement !== selection.entry.input &&
+        event.target !== selection.entry.input) finishPdfInlineEntry(true);
+  }
 });
 function dismissOnScroll(event) {
   if (!menuTarget) return;
@@ -7034,7 +7059,16 @@ editMenu.addEventListener("click", event => {
   const target = closeEditMenu();
   focusEditTarget(target);
   if (target.mode === "pdf") {
-    if (button.dataset.pdfEdit === "pdf-paste-image" && pdfImageClipboard) {
+    if (target.pdfTextSelection) {
+      const selection = target.pdfTextSelection;
+      if (button.dataset.edit === "copy") void copyPdfSelectedText(selection);
+      else if (button.dataset.edit === "paste") void pastePdfSelectedText(selection);
+      else if (button.dataset.edit === "select-all" && restorePdfTextSelection(selection)) selection.entry.input.select();
+    } else if (button.dataset.edit === "copy" && target.pdfTextBlock) {
+      void copyPdfTextBlock(target.pdfTextBlock);
+    } else if (button.dataset.pdfEdit === "pdf-select-text" && target.pdfTextBlock) {
+      startPdfInlineEntry(target.view, null, true);
+    } else if (button.dataset.pdfEdit === "pdf-paste-image" && pdfImageClipboard) {
       insertPdfPictures([pdfImageClipboard], visiblePdfPageTarget(pdfPasteAnchor));
     } else if (button.dataset.pdfEdit === "pdf-insert-image") {
       choosePdfImages(false, pdfPasteAnchor);
@@ -12736,6 +12770,7 @@ const pdfLinkTool = byId("pdf-link-tool");
 const pdfPasteButton = byId("pdf-paste");
 let pdfPasteAnchor = null;
 let pdfInlineEntry = null;
+let pdfTextClipboard = null;
 const pdfLinkDialog = byId("pdf-link-dialog");
 const pdfLinkLabel = byId("pdf-link-label");
 const pdfLinkUrl = byId("pdf-link-url");
@@ -13361,8 +13396,36 @@ async function preparePdfViews() {
         }
       };
       view.entry.oninput = () => sizePdfInlineEntry(pdfInlineEntry);
-      view.entry.onblur = () => {
-        if (pdfInlineEntry?.view === view) finishPdfInlineEntry(true);
+      view.entry.onpointerdown = event => {
+        if (event.button === 2 && view.entry.selectionStart !== view.entry.selectionEnd) event.preventDefault();
+      };
+      view.entry.oncopy = event => {
+        if (pdfInlineEntry?.view !== view) return;
+        if (!pdfSession.canCopy) {
+          event.preventDefault();
+          return;
+        }
+        const selection = getPdfTextSelection(pdfInlineEntry);
+        const content = pdfTextSelectionContent(selection);
+        if (!content.text || !event.clipboardData) return;
+        event.preventDefault();
+        rememberPdfTextClipboard(content);
+        putSheetOnClipboard(event.clipboardData, content);
+      };
+      view.entry.oncut = event => {
+        if (pdfInlineEntry?.view !== view) return;
+        if (!pdfSession?.canCopy) event.preventDefault();
+        else {
+          const content = pdfTextSelectionContent(getPdfTextSelection(pdfInlineEntry));
+          if (content.text) rememberPdfTextClipboard(content);
+        }
+      };
+      view.entry.onblur = event => {
+        const entry = pdfInlineEntry;
+        if (entry?.view !== view) return;
+        if (menuTarget?.pdfTextSelection?.entry === entry && editMenu.contains(event.relatedTarget)) return;
+        if (entry.clipboardPending && !event.relatedTarget) return;
+        finishPdfInlineEntry(true);
       };
       view.entry.onkeydown = event => {
         if (event.isComposing || !["Enter", "Escape"].includes(event.key) ||
@@ -13706,6 +13769,151 @@ function sizePdfInlineEntry(entry) {
   input.style.width = 100 * width / view.viewport.width + "%";
 }
 
+function getPdfTextSelection(entry) {
+  const { input } = entry;
+  return { entry, start: input.selectionStart, end: input.selectionEnd,
+    direction: input.selectionDirection, value: input.value };
+}
+
+function restorePdfTextSelection(selection) {
+  const { entry, start, end, direction, value } = selection;
+  if (pdfInlineEntry !== entry || entry.input.hidden || entry.input.value !== value) return false;
+  entry.input.focus({ preventScroll: true });
+  entry.input.setSelectionRange(start, end, direction);
+  return true;
+}
+
+function pdfClipboardText(text, { color, size, format, fill }) {
+  const fragment = document.createElement("span");
+  fragment.textContent = text;
+  fragment.style.whiteSpace = "pre-wrap";
+  if (colorPattern.test(color)) fragment.style.color = color;
+  if (colorPattern.test(fill)) fragment.style.backgroundColor = fill;
+  if (validFontPoints(size)) fragment.style.fontSize = size + "pt";
+  if (format?.family) fragment.style.fontFamily = format.family;
+  if (format?.bold) fragment.style.fontWeight = "bold";
+  if (format?.italic) fragment.style.fontStyle = "italic";
+  if (format?.decoration) fragment.style.textDecorationLine = format.decoration;
+  return { text, html: fragment.outerHTML };
+}
+
+function pdfTextSelectionContent(selection) {
+  const { entry, start, end, value } = selection;
+  return pdfClipboardText(value.slice(start, end), { color: entry.color, size: entry.shownSize,
+    format: entry.format, fill: entry.note?.fill || entry.note?.cell?.fill });
+}
+
+function rememberPdfTextClipboard(content) {
+  invalidateSheetCopy();
+  documentCopyIsCurrent = false;
+  pdfTextClipboard = content;
+}
+
+window.addEventListener("blur", () => { pdfTextClipboard = null; });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) pdfTextClipboard = null;
+});
+for (const eventType of ["copy", "cut"]) {
+  document.addEventListener(eventType, event => {
+    if (event.target !== pdfInlineEntry?.input) pdfTextClipboard = null;
+  });
+}
+
+function selectedPdfTextBlock() {
+  if (pdfSelectedNote?.image || pdfSelectedNote?.clear) return null;
+  const note = pdfSelectedNote, source = pdfSelectedSource;
+  const text = note?.text ?? source?.text;
+  if (!text) return null;
+  return { view: pdfEditView, text, color: note?.color || source?.color, size: note?.size || source?.size,
+    format: pdfTextFormat(note || { source }), fill: note?.fill || note?.cell?.fill };
+}
+
+async function writePdfTextClipboard(content) {
+  if (navigator.clipboard?.write && typeof ClipboardItem === "function") {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/plain": new Blob([content.text], { type: "text/plain" }),
+        "text/html": new Blob([content.html], { type: "text/html" })
+      })]);
+      return true;
+    } catch { /* Try plain text when rich clipboard writing is unavailable. */ }
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(content.text);
+      return true;
+    }
+  } catch { /* Leave the selection available for the keyboard shortcut. */ }
+  return false;
+}
+
+async function copyPdfSelectedText(selection) {
+  if (!pdfSession?.canCopy || selection.start === selection.end || !restorePdfTextSelection(selection)) return;
+  const content = pdfTextSelectionContent(selection);
+  rememberPdfTextClipboard(content);
+  let copied = false;
+  try { copied = document.execCommand("copy"); } catch { /* Use clipboard API below. */ }
+  if (!copied) {
+    selection.entry.clipboardPending = true;
+    try { copied = await writePdfTextClipboard(content); }
+    finally { selection.entry.clipboardPending = false; }
+    restorePdfTextSelection(selection);
+  }
+  pdfMessage.textContent = copied ? "Selected PDF text copied." : "Clipboard access failed. Press Ctrl+C.";
+}
+
+async function copyPdfTextBlock(block) {
+  if (!pdfSession?.canCopy || !block.text) return;
+  const content = pdfClipboardText(block.text, block);
+  rememberPdfTextClipboard(content);
+  const copied = copyThroughBrowserEvent(content, pdfScroll) || await writePdfTextClipboard(content);
+  pdfMessage.textContent = copied ? "Selected PDF text copied." : "Clipboard access failed. Double-click the text and press Ctrl+C.";
+}
+
+async function pastePdfSelectedText(selection) {
+  if (!restorePdfTextSelection(selection) || pdfBusy || !pdfEditing || pdfOriginal) return;
+  const { entry, start, end, value } = selection;
+  const { input } = entry;
+  const local = currentOfficePdfClipboard();
+  entry.clipboardPending = true;
+  let clip;
+  try { clip = await readSystemClipboard(false); }
+  catch {
+    if (!local) {
+      if (restorePdfTextSelection(selection)) pdfMessage.textContent = "Clipboard access failed. Press Ctrl+V to paste at the cursor.";
+      return;
+    }
+    clip = local;
+  } finally { entry.clipboardPending = false; }
+  if (input.selectionStart !== start || input.selectionEnd !== end || !restorePdfTextSelection(selection)) return;
+  if (!clip.text && !clip.html && local) clip = local;
+  let text = clip.text;
+  if (!text && clip.html) {
+    const template = document.createElement("template");
+    template.innerHTML = sanitizeDocument(clip.html);
+    for (const br of template.content.querySelectorAll("br")) br.replaceWith("\n");
+    for (const block of template.content.querySelectorAll("p,div,li,h1,h2,h3,h4,h5,h6,tr")) block.append("\n");
+    text = template.content.textContent.replace(/\n+$/, "");
+  }
+  if (!text) {
+    pdfMessage.textContent = "The clipboard has no text. Use Paste on the PDF page for images.";
+    return;
+  }
+  text = text.replace(/\r\n?/g, "\n");
+  if (!entry.multiline) text = text.replace(/\s*\n/g, " ");
+  if (value.length - (end - start) + text.length > input.maxLength) {
+    pdfMessage.textContent = "The pasted text exceeds this PDF text field's length limit.";
+    return;
+  }
+  let inserted = false;
+  try { inserted = document.execCommand("insertText", false, text); } catch { /* Fallback below. */ }
+  if (!inserted) {
+    input.setRangeText(text, start, end, "end");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  pdfMessage.textContent = "Text pasted at the cursor. Enter saves the edit.";
+}
+
 function pdfSelectedAreaAt(view, point) {
   const source = pdfEditView === view ? pdfSelectedSource : null;
   if (!source || source.index != null || pdfSelectedNote) return false;
@@ -13744,7 +13952,7 @@ function startPdfInlineEntry(view, point, replacing = false) {
   const position = { x, y, width, height };
   const measure = document.createElement("canvas").getContext("2d");
   measure.font = requestedSize + "px Arial, sans-serif";
-  pdfInlineEntry = { input, view, point: position, measure, requestedSize, color, note, source, replacing,
+  pdfInlineEntry = { input, view, point: position, measure, requestedSize, color, note, source, replacing, format, shownSize,
     multiline: Boolean(cell || note?.plainText) };
   pdfPasteAnchor = { view, x, y };
   input.value = value;
@@ -13764,9 +13972,11 @@ function startPdfInlineEntry(view, point, replacing = false) {
   input.hidden = false;
   if (replacing) displayPdfNotes(view);
   input.focus({ preventScroll: true });
-  if (replacing) input.select();
+  // A collapsed caret lets the next drag select an exact substring without
+  // starting a drag of the entire previously selected text run.
+  if (replacing) input.setSelectionRange(value.length, value.length);
   pdfMessage.textContent = replacing
-    ? "Type here. Enter commits the edit and Escape cancels it."
+    ? "Drag across the letters or use Shift and arrow keys. Right-click for Copy or Paste. Enter saves the edit."
     : "Type at the cursor and press Enter, or paste here.";
 }
 
@@ -15362,6 +15572,10 @@ function pdfImageAtPoint(view, point, button) {
 
 function openPdfPageMenu(view, event, element) {
   if (!view.rendered || !pdfEditing || pdfOriginal || pdfBusy || fileActionBusy || pdfLoadInProgress) return false;
+  if (pdfInlineEntry?.view === view && element === pdfInlineEntry.input) {
+    openEditMenu(event.clientX, event.clientY, { mode: "pdf", view, pdfTextSelection: getPdfTextSelection(pdfInlineEntry) });
+    return true;
+  }
   const point = pdfPagePoint(view, event);
   const target = element.closest(".pdf-notes button, .pdf-text-targets button");
   const area = pdfEditView === view ? pdfSelectedSource?.cover : null;
@@ -15376,7 +15590,8 @@ function openPdfPageMenu(view, event, element) {
   }
   pdfPasteAnchor = { view, ...point };
   const image = keepArea ? null : pdfImageAtPoint(view, point, target);
-  openEditMenu(event.clientX, event.clientY, { mode: "pdf", view, image });
+  const pdfTextBlock = !image && target && pdfEditView === view ? selectedPdfTextBlock() : null;
+  openEditMenu(event.clientX, event.clientY, { mode: "pdf", view, image, pdfTextBlock });
   return true;
 }
 
@@ -15388,6 +15603,11 @@ pdfScroll.addEventListener("keydown", event => {
     return;
   }
   if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
+  if (pdfInlineEntry?.input === event.target) {
+    const rect = event.target.getBoundingClientRect();
+    if (openPdfPageMenu(pdfInlineEntry.view, { clientX: rect.left, clientY: rect.bottom }, event.target)) event.preventDefault();
+    return;
+  }
   const target = visiblePdfPageTarget(pdfPasteAnchor);
   if (!target) return;
   const { box, point = { x: box.x + 24, y: box.y + 24 } } = target;
@@ -15400,7 +15620,7 @@ pdfScroll.addEventListener("keydown", event => {
 });
 
 function currentOfficePdfClipboard() {
-  return documentCopyIsCurrent && documentClipboard || sheetCopyIsCurrent && sheetClipboard || null;
+  return documentCopyIsCurrent && documentClipboard || sheetCopyIsCurrent && sheetClipboard || pdfTextClipboard;
 }
 
 function pasteOnPdf(readClip) {
