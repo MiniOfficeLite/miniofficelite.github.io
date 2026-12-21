@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v142-1">
+<meta name="office-lite-build" content="v143-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -268,7 +268,8 @@
   }
   .pdf-page-entry:focus { outline: 0; }
   .pdf-page-entry { user-select: text; cursor: text; }
-  .pdf-page-entry[data-replacing] { overflow: auto; outline: 1px dotted #146b51; outline-offset: 1px; }
+  .pdf-page-entry[data-replacing] { overflow: auto; }
+  .pdf-page-entry::selection { background: #c4c7ca; color: #111111; }
   .pdf-web-link { display: block; position: absolute; pointer-events: auto; cursor: pointer; }
   .pdf-web-link:hover, .pdf-web-link:focus-visible { outline: 1px dashed #1657b8; }
   #pdf-dialog[data-editing] .pdf-source-links a { pointer-events: none; }
@@ -669,7 +670,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.142</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.143</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -12770,6 +12771,7 @@ const pdfLinkTool = byId("pdf-link-tool");
 const pdfPasteButton = byId("pdf-paste");
 let pdfPasteAnchor = null;
 let pdfInlineEntry = null;
+let pdfTextDrag = null;
 let pdfTextClipboard = null;
 const pdfLinkDialog = byId("pdf-link-dialog");
 const pdfLinkLabel = byId("pdf-link-label");
@@ -12958,7 +12960,7 @@ function pdfHelpText() {
   if (pdfOriginal) return "Showing the original PDF. Choose Return to edits to resume.";
   if (!pdfEditing) return "Scroll to read or use Previous and Next to jump between pages.";
   if (!pdfSession.canAnnotate) return "This PDF’s permissions allow viewing only.";
-  return "Double-click text to edit it. Click a blank spot to type or paste. Hold Shift and drag to select an area.";
+  return "Click text to position the cursor, or drag to select letters. Hold Shift and drag to select an area.";
 }
 
 function pdfPageTextRegions(viewport, { items, styles }, page) {
@@ -13103,7 +13105,7 @@ function displayPdfNotes(view = null) {
     if (!note.image && source?.index != null) continue;
     const button = document.createElement("button");
     button.type = "button";
-    button.setAttribute("aria-pressed", String(pdfSelectedNote === note));
+    button.setAttribute("aria-pressed", String(pdfSelectedNote === note && pdfInlineEntry?.view !== view));
     const label = note.image ? "Select added image " + note.image.alt : note.clear ? "Select cleared area"
       : (note.url ? "Select link " : source ? "Select replacement text " : "Edit added text ") + note.text;
     button.setAttribute("aria-label", note.cell ? "Edit table cell " + (note.text || "(blank)")
@@ -13148,7 +13150,7 @@ function displayPdfNotes(view = null) {
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("aria-label", "Edit text " + (note?.text ?? region.text));
-    button.setAttribute("aria-pressed", String(pdfEditView === view && pdfSelectedSource?.index === region.index));
+    button.setAttribute("aria-pressed", String(pdfEditView === view && pdfSelectedSource?.index === region.index && pdfInlineEntry?.view !== view));
     button.tabIndex = targets.childElementCount === 0 ? 0 : -1;
     positionPdfControl(button, pdfTextHitBox(region, note), viewport);
     bindPdfTextTarget(button, view, region, note);
@@ -13398,7 +13400,23 @@ async function preparePdfViews() {
       view.entry.oninput = () => sizePdfInlineEntry(pdfInlineEntry);
       view.entry.onpointerdown = event => {
         if (event.button === 2 && view.entry.selectionStart !== view.entry.selectionEnd) event.preventDefault();
+        if (pdfInlineEntry?.view === view) {
+          pdfInlineEntry.mousePointer = event.button === 0 && event.pointerType !== "touch" ? event.pointerId : null;
+        }
       };
+      view.entry.onmousedown = event => {
+        const entry = pdfInlineEntry;
+        if (entry?.view !== view || entry.mousePointer == null || event.button !== 0 ||
+            event.ctrlKey || event.metaKey || event.altKey) return;
+        // Even repeated clicks select a single character, rather than the browser's word selection.
+        const selectCharacter = event.detail > 1 && !event.shiftKey;
+        if (!beginPdfTextDrag(entry, event, entry.mousePointer, selectCharacter) && selectCharacter) {
+          event.preventDefault();
+          const [start, end] = pdfCharacterRange(entry.input, { offset: entry.input.selectionStart });
+          entry.input.setSelectionRange(start, end);
+        }
+      };
+      view.entry.ondblclick = event => event.preventDefault();
       view.entry.oncopy = event => {
         if (pdfInlineEntry?.view !== view) return;
         if (!pdfSession.canCopy) {
@@ -13447,11 +13465,17 @@ async function preparePdfViews() {
         handle.onkeydown = event => nudgePdfImage(view, pdfSelectedNote, event, handle.dataset.imageHandle, handle);
       }
       element.onpointermove = event => {
-        if (pdfObjectGesture?.view === view) movePdfObjectGesture(event);
+        if (pdfTextDrag?.view === view) updatePdfTextDrag(event);
+        else if (pdfObjectGesture?.view === view) movePdfObjectGesture(event);
         else sizePdfArea(view, event);
       };
       element.onpointerup = event => {
-        if (pdfObjectGesture?.view === view) {
+        if (pdfTextDrag?.view === view && pdfTextDrag.pointer === event.pointerId) {
+          updatePdfTextDrag(event);
+          pdfTextDrag = null;
+          view.skipTextClick = true;
+          event.preventDefault();
+        } else if (pdfObjectGesture?.view === view) {
           view.skipTextClick = pdfObjectGesture.active;
           finishPdfObjectGesture(event);
         } else {
@@ -13460,6 +13484,7 @@ async function preparePdfViews() {
         }
       };
       element.onpointercancel = event => {
+        if (pdfTextDrag?.pointer === event.pointerId) pdfTextDrag = null;
         if (pdfObjectGesture?.pointer === event.pointerId) {
           clearPdfObjectGesture();
           displayPdfNotes(view);
@@ -13468,6 +13493,9 @@ async function preparePdfViews() {
         pdfAreaDrag = null;
         displayPdfArea(view);
       };
+      element.addEventListener("lostpointercapture", event => {
+        if (pdfTextDrag?.view === view && pdfTextDrag.pointer === event.pointerId) pdfTextDrag = null;
+      });
       view.targets.addEventListener("keydown", event => {
         if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
         const next = ["ArrowLeft", "ArrowUp"].includes(event.key) ? event.target.previousElementSibling : event.target.nextElementSibling;
@@ -13775,6 +13803,66 @@ function getPdfTextSelection(entry) {
     direction: input.selectionDirection, value: input.value };
 }
 
+function pdfTextCaretAt(input, clientX, clientY) {
+  if (!document.caretPositionFromPoint) return null;
+  const bounds = input.getBoundingClientRect();
+  const x = Math.max(bounds.left + .2, Math.min(bounds.right - .2, clientX));
+  const y = Math.max(bounds.top + .2, Math.min(bounds.bottom - .2, clientY));
+  const caret = document.caretPositionFromPoint(x, y);
+  if (caret?.offsetNode !== input) return null;
+  return { offset: Math.max(0, Math.min(input.value.length, caret.offset)), rect: caret.getClientRect?.(), x, y };
+}
+
+function pdfCharacterRange(input, hit) {
+  const { offset, rect, x, y } = hit;
+  const style = getComputedStyle(input);
+  const vertical = style.writingMode.startsWith("vertical");
+  const before = rect && (vertical ? y < rect.top : style.direction === "rtl" ? x > rect.left : x < rect.left);
+  const index = Math.min(input.value.length - 1, Math.max(0, offset - (before ? 1 : 0)));
+  if (index < 0) return [0, 0];
+  // Keep a letter and its combining signs together, including non-Latin scripts.
+  if (typeof Intl.Segmenter === "function") {
+    const part = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(input.value).containing(index);
+    if (part) return [part.index, part.index + part.segment.length];
+  }
+  return [index, index + 1];
+}
+
+function beginPdfTextDrag(entry, event, pointer, selectCharacter = false) {
+  const { input, view } = entry;
+  const hit = pdfTextCaretAt(input, event.clientX, event.clientY);
+  if (!hit) return false;
+  event.preventDefault();
+  input.focus({ preventScroll: true });
+  let anchor = event.shiftKey ? (input.selectionDirection === "backward" ? input.selectionEnd : input.selectionStart) : hit.offset;
+  let edge = hit.offset;
+  if (selectCharacter) [anchor, edge] = pdfCharacterRange(input, hit);
+  input.setSelectionRange(Math.min(anchor, edge), Math.max(anchor, edge), edge < anchor ? "backward" : "forward");
+  pdfTextDrag = { entry, view, pointer, anchor, startX: event.clientX, startY: event.clientY, moved: false };
+  view.skipTextClick = true;
+  try { view.element.setPointerCapture(pointer); }
+  catch { /* The text remains editable if the pointer has already been released. */ }
+  return true;
+}
+
+function updatePdfTextDrag(event) {
+  const drag = pdfTextDrag;
+  if (!drag || drag.pointer !== event.pointerId || pdfInlineEntry !== drag.entry) return;
+  const { input } = drag.entry;
+  if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 2) return;
+  drag.moved = true;
+  event.preventDefault();
+  const bounds = input.getBoundingClientRect();
+  if (event.clientY < bounds.top) input.scrollTop -= 15;
+  else if (event.clientY > bounds.bottom) input.scrollTop += 15;
+  if (event.clientX < bounds.left) input.scrollLeft -= 15;
+  else if (event.clientX > bounds.right) input.scrollLeft += 15;
+  const hit = pdfTextCaretAt(input, event.clientX, event.clientY);
+  if (!hit) return;
+  const edge = hit.offset;
+  input.setSelectionRange(Math.min(drag.anchor, edge), Math.max(drag.anchor, edge), edge < drag.anchor ? "backward" : "forward");
+}
+
 function restorePdfTextSelection(selection) {
   const { entry, start, end, direction, value } = selection;
   if (pdfInlineEntry !== entry || entry.input.hidden || entry.input.value !== value) return false;
@@ -14010,6 +14098,7 @@ function finishPdfInlineEntry(commit, redraw = true) {
     }
   }
   pdfInlineEntry = null;
+  pdfTextDrag = null;
   input.hidden = true;
   if (replacement) {
     changePdfNotes(withPdfReplacement(note, replacement), replacing ? "Text updated." : "Text added to page " + view.number + ".",
@@ -14122,8 +14211,20 @@ function pdfTextHitBox(region, note) {
 }
 
 function bindPdfTextTarget(button, view, region, note = null) {
-  button.title = "Double-click to edit in place.";
+  button.title = "Click to position the text cursor or drag to select letters.";
   button.onclick = () => selectPdfText(view, region, note);
+  button.onpointerdown = event => {
+    if (event.button !== 0 || event.pointerType === "touch" || !event.isPrimary || event.shiftKey ||
+        event.ctrlKey || event.metaKey || event.altKey || pdfManualSelection || pdfPendingNote ||
+        note?.clear || !document.caretPositionFromPoint) return;
+    // Open the actual text control before measuring the caret, so selection
+    // follows the displayed font, alignment, wrapping and current zoom.
+    if (!selectPdfText(view, region, note)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    startPdfInlineEntry(view, null, true);
+    if (pdfInlineEntry?.view === view) beginPdfTextDrag(pdfInlineEntry, event, event.pointerId);
+  };
   const edit = () => {
     if (selectPdfText(view, region, note)) startPdfInlineEntry(view, null, true);
   };
@@ -14498,7 +14599,7 @@ function pdfDragBox(drag) {
 }
 
 function displayPdfArea(view) {
-  const box = pdfOriginal || !pdfEditing ? null : pdfAreaDrag?.view === view && pdfAreaDrag.active ? pdfDragBox(pdfAreaDrag)
+  const box = pdfOriginal || !pdfEditing || pdfInlineEntry?.view === view ? null : pdfAreaDrag?.view === view && pdfAreaDrag.active ? pdfDragBox(pdfAreaDrag)
     : pdfEditView === view && pdfSelectedSource && !pdfSelectedNote?.image ? pdfTextHitBox(pdfSelectedSource, pdfSelectedNote) : null;
   view.selection.hidden = !box || !box.width || !box.height;
   if (!view.selection.hidden) positionPdfControl(view.selection, box, view.viewport);
