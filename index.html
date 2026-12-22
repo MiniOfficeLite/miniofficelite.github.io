@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v146-1">
+<meta name="office-lite-build" content="v147-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -672,7 +672,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.146</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.147</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -5828,7 +5828,11 @@ function readHtmlSheetTable(html, rowLimit = MAX_ROWS) {
   const width = Math.max(...values.map(row => row.length));
   if (!width) return null;
   const rectangle = rows => rows.map(row => Array.from({ length: width }, (_, c) => row[c] ?? ""));
-  return { values: rectangle(values), plainValues: rectangle(plainValues), raw: rectangle(raw), externalFormulas, styles, merges };
+  const pdfLayout = table.dataset.officePdfLayout === "true" ? {
+    widths: (() => { try { return JSON.parse(table.dataset.pdfWidths); } catch { return []; } })(),
+    heights: Array.from(table.rows, row => parseFloat(row.style.height))
+  } : null;
+  return { values: rectangle(values), plainValues: rectangle(plainValues), raw: rectangle(raw), externalFormulas, styles, merges, pdfLayout };
 }
 
 function decodeSheetClipboard(text, html = "") {
@@ -6135,6 +6139,11 @@ function pasteSheetRange(content, mode = "all") {
       mergedRanges[colToName(shifted.c1) + shifted.r1] = shifted;
     }
   }
+  const pdfLayout = copyStyles && mode === "all" && content.pdfLayout;
+  if (pdfLayout) {
+    if (Array.isArray(pdfLayout.widths)) pdfLayout.widths.slice(0,width).forEach((size,i)=>{ if(Number.isFinite(size)&&size>0)columnWidths[c+i]=clampDimension("column",size); });
+    pdfLayout.heights.slice(0,values.length).forEach((size,i)=>{ if(Number.isFinite(size)&&size>0)rowHeights[r+i]=clampDimension("row",size); });
+  }
   for (const id of pastedImages) sheetStyles[id].image = fitSpreadsheetPicture(id, sheetStyles[id].image);
   if (!fillSelection) {
     selectionAxis = null;
@@ -6148,7 +6157,7 @@ function pasteSheetRange(content, mode = "all") {
   else {
     updateSelection();
     refreshGrid();
-    if (pastedImages.length) applyGridDimensions();
+    if (pastedImages.length || pdfLayout) applyGridDimensions();
   }
   const size = fillSelection && (cellSelection || visibleHeaderSelection()) ? pastedCells + " cells" :
     (endRow - r + 1) + " rows × " + (endCol - c + 1) + " columns";
@@ -6509,8 +6518,9 @@ function openEditMenu(x, y, target, trigger = null) {
       const command = button.dataset.pdfEdit;
       const action = button.dataset.edit;
       if (target.pdfRange) {
-        button.hidden = action !== "copy" && command !== "pdf-cancel-text";
-        button.disabled = button.hidden || (action === "copy" && !pdfSession?.canCopy);
+        const imageCopy = command === "pdf-copy-area-image" && target.pdfRange.cover;
+        button.hidden = action !== "copy" && command !== "pdf-cancel-text" && !imageCopy;
+        button.disabled = button.hidden || ((action === "copy" || imageCopy) && !pdfSession?.canCopy);
         continue;
       }
       if (target.pdfTextSelection) {
@@ -7076,7 +7086,9 @@ editMenu.addEventListener("click", event => {
   if (target.mode === "pdf") {
     if (target.pdfRange) {
       if (button.dataset.edit === "copy") void copyPdfRange(target.pdfRange);
-      else if (button.dataset.pdfEdit === "pdf-cancel-text") finishPdfText(pdfHelpText());
+      else if (button.dataset.pdfEdit === "pdf-copy-area-image" && target.pdfRange.cover) {
+        void copySelectedPdfAreaImage({view:target.view,box:target.pdfRange.cover});
+      } else if (button.dataset.pdfEdit === "pdf-cancel-text") finishPdfText(pdfHelpText());
     } else if (target.pdfTextSelection) {
       const selection = target.pdfTextSelection;
       if (button.dataset.edit === "copy") void copyPdfSelectedText(selection);
@@ -13336,6 +13348,13 @@ async function renderPdfPage(view) {
     view.task = page.render({ canvas: view.canvas, viewport: renderViewport, background: "#ffffff" });
     await view.task.promise;
     if (generation !== pdfViewGeneration) return;
+    if (pdfSession.canCopy) {
+      try {
+        const operators = await page.getOperatorList();
+        if (generation !== pdfViewGeneration) return;
+        view.clipboardGeometry = pdfClipboardGeometry(page, viewport, operators, (await loadPdfEngine()).OPS);
+      } catch { /* Character and visual copying remain available. */ }
+    }
     view.ink.setAttribute("viewBox", "0 0 " + viewport.width + " " + viewport.height);
     view.rendered = true;
     view.canvas.hidden = false;
@@ -13984,7 +14003,10 @@ function displayPdfRange(drag, target, point, edge = pdfRangeCaret(target, point
   const content = pdfRangeContent(ranges);
   view.rangeHighlight.setAttribute("viewBox", "0 0 " + view.viewport.width + " " + view.viewport.height);
   view.rangeHighlight.replaceChildren(...rects);
-  pdfRangeSelection = content.text ? { view, content } : null;
+  const cover = start === 0 && end === runs.length - 1 && low === 0 && high === runs.at(-1).run.text.length
+    ? {x:0,y:0,width:view.viewport.width,height:view.viewport.height}
+    : drag.blank ? pdfDragBox({start:drag.startPoint,end:point}) : null;
+  pdfRangeSelection = content.text ? { view, content, ranges, cover } : null;
   refreshPdfControls();
   pdfMessage.textContent = content.text ? "Drag across words and cells. Right-click or press Ctrl+C to copy the selected letters." : pdfHelpText();
 }
@@ -14203,10 +14225,10 @@ async function copyPdfSelectedText(selection) {
 
 async function copyPdfRange(selection) {
   if (!pdfSession?.canCopy || selection !== pdfRangeSelection) return;
-  const { content } = selection;
+  const content = pdfRichClipboard(selection.view, selection.ranges, selection.cover, selection.content);
   rememberPdfTextClipboard(content);
   const copied = copyThroughBrowserEvent(content, pdfScroll) || await writePdfTextClipboard(content);
-  pdfMessage.textContent = copied ? "Selected PDF text copied." : "Clipboard access failed. Press Ctrl+C.";
+  pdfMessage.textContent = copied ? (content.rich ? "Selected PDF content copied." : "Selected PDF text copied.") : "Clipboard access failed. Press Ctrl+C.";
 }
 
 pdfScroll.addEventListener("copy", event => {
@@ -14216,14 +14238,16 @@ pdfScroll.addEventListener("copy", event => {
   event.preventDefault();
   event.stopPropagation();
   if (!pdfSession?.canCopy) return;
-  const content = pdfRangeSelection?.content || pdfAreaTextContent(area);
-  if (!content.text) {
+  const content = pdfRangeSelection
+    ? pdfRichClipboard(pdfRangeSelection.view, pdfRangeSelection.ranges, pdfRangeSelection.cover, pdfRangeSelection.content)
+    : pdfAreaTextContent(area);
+  if (!content.text && !/<img\b/i.test(content.html)) {
     void copySelectedPdfAreaImage(area);
     return;
   }
   rememberPdfTextClipboard(content);
   putSheetOnClipboard(event.clipboardData, content);
-  pdfMessage.textContent = "Selected PDF text copied.";
+  pdfMessage.textContent = content.rich ? "Selected PDF content copied." : "Selected PDF text copied.";
 });
 
 async function copyPdfTextBlock(block) {
@@ -16283,19 +16307,19 @@ function pdfAreaTextContent({view, box}) {
     const from = pdfRangeCaret(item, {x:box.x}), to = pdfRangeCaret(item, {x:box.x+box.width});
     ranges.push({item,from,to});
   }
-  return pdfRangeContent(ranges);
+  return pdfRichClipboard(view, ranges, box, pdfRangeContent(ranges));
 }
 
 async function copySelectedPdfArea(area) {
   if (!area || !pdfSession?.canCopy) return;
   const content = pdfAreaTextContent(area);
-  if (!content.text) {
+  if (!content.text && !/<img\b/i.test(content.html)) {
     await copySelectedPdfAreaImage(area);
     return;
   }
   rememberPdfTextClipboard(content);
   const copied = copyThroughBrowserEvent(content, pdfScroll) || await writePdfTextClipboard(content);
-  pdfMessage.textContent = copied ? "Selected PDF page text copied." : "Clipboard access failed. Press Ctrl+C.";
+  pdfMessage.textContent = copied ? (content.rich ? "Selected PDF content copied." : "Selected PDF page text copied.") : "Clipboard access failed. Press Ctrl+C.";
 }
 
 async function copySelectedPdfAreaImage(area) {
@@ -16612,11 +16636,301 @@ function pdfWordImageRegions(viewport, operators, ops) {
       const height = Math.min(viewport.height, Math.max(...corners.map(point => point.y))) - y;
       if (width >= 8 && height >= 8 && width * height < viewport.width * viewport.height * .74 &&
           !images.some(image => Math.abs(image.x - x) + Math.abs(image.y - y) + Math.abs(image.width - width) + Math.abs(image.height - height) < 2)) {
-        images.push({ x, y, width, height });
+        images.push({ x, y, width, height, imageId:operator === ops.paintImageXObject ? args[0] : null,
+          inlineImage:operator === ops.paintInlineImageXObject ? args[0] : null });
       }
     }
   }
   return images;
+}
+
+// Recover the straight, painted borders and fills from PDF vector paths.
+// Images are decoded from the page's already rendered image objects.
+function pdfClipboardGeometry(page, viewport, operators, ops) {
+  let state = {matrix:new DOMMatrix(viewport.transform), width:1, stroke:"#000000", fill:"#000000"};
+  const stack=[], lines=[], fills=[];
+  const stroked = new Set([ops.stroke,ops.closeStroke,ops.fillStroke,ops.eoFillStroke,ops.closeFillStroke,ops.closeEOFillStroke]);
+  const filled = new Set([ops.fill,ops.eoFill,ops.fillStroke,ops.eoFillStroke,ops.closeFillStroke,ops.closeEOFillStroke]);
+  const line = (a,b,style) => {
+    if (Math.abs(a.y-b.y)<.8 && Math.abs(a.x-b.x)>5) lines.push({axis:"h",pos:(a.y+b.y)/2,from:Math.min(a.x,b.x),to:Math.max(a.x,b.x),...style});
+    else if (Math.abs(a.x-b.x)<.8 && Math.abs(a.y-b.y)>5) lines.push({axis:"v",pos:(a.x+b.x)/2,from:Math.min(a.y,b.y),to:Math.max(a.y,b.y),...style});
+  };
+  for (const [index, operator] of operators.fnArray.entries()) {
+    const args=operators.argsArray[index];
+    if (operator===ops.save || operator===ops.paintFormXObjectBegin) {
+      stack.push({...state});
+      if (operator===ops.paintFormXObjectBegin && args?.[0]) state.matrix=state.matrix.multiply(new DOMMatrix(args[0]));
+    } else if (operator===ops.restore || operator===ops.paintFormXObjectEnd) state=stack.pop()||state;
+    else if (operator===ops.transform) state.matrix=state.matrix.multiply(new DOMMatrix(args));
+    else if (operator===ops.setLineWidth) state.width=args[0];
+    else if (operator===ops.setStrokeRGBColor) state.stroke=args[0];
+    else if (operator===ops.setFillRGBColor) state.fill=args[0];
+    else if (operator===ops.constructPath && args?.[1] && (stroked.has(args[0])||filled.has(args[0]))) {
+      for (const path of args[1]) {
+        if (!path || !path.length) continue;
+        const points=[], edges=[];
+        let first=null,last=null,straight=true;
+        for (let i=0;i<path.length;) {
+          const command=path[i++];
+          if (command===4) {if(first&&last)edges.push([last,first]);last=first;continue;}
+          if (command!==0&&command!==1) {straight=false;break;}
+          const point=state.matrix.transformPoint({x:path[i++],y:path[i++]});
+          points.push(point);
+          if(command===0)first=point;else if(last)edges.push([last,point]);
+          last=point;
+        }
+        if(!straight||points.length<2)continue;
+        const x=Math.min(...points.map(p=>p.x)),y=Math.min(...points.map(p=>p.y));
+        const width=Math.max(...points.map(p=>p.x))-x,height=Math.max(...points.map(p=>p.y))-y;
+        const thickness=Math.max(.5,state.width*Math.hypot(state.matrix.a,state.matrix.b));
+        if(stroked.has(args[0]))for(const [a,b] of edges)line(a,b,{color:state.stroke,width:thickness});
+        if(filled.has(args[0])&&width>0&&height>0&&points.every(p=>(Math.abs(p.x-x)<.8||Math.abs(p.x-x-width)<.8)&&(Math.abs(p.y-y)<.8||Math.abs(p.y-y-height)<.8))){
+          if(height<=3&&width>5)line({x,y:y+height/2},{x:x+width,y:y+height/2},{color:state.fill,width:height});
+          else if(width<=3&&height>5)line({x:x+width/2,y},{x:x+width/2,y:y+height},{color:state.fill,width});
+          else fills.push({x,y,width,height,color:state.fill});
+        }
+      }
+    }
+  }
+  const images=pdfWordImageRegions(viewport,operators,ops).map(box=>{
+    let object;
+    try {object=box.inlineImage|| (box.imageId && page.objs.get(box.imageId));} catch { /* Use rendered canvas crop if needed. */ }
+    return {...box,object};
+  });
+  return {lines,fills,images};
+}
+
+function pdfClipboardGridLines(view) {
+  const lines=[...(view.clipboardGeometry?.lines||[])], fills=[...(view.clipboardGeometry?.fills||[])];
+  for (const note of pdfSession.notes.filter(note=>note.page===view.number&&note.cell)) {
+    if(note.cell.fill)fills.push({x:note.x,y:note.y,width:note.width,height:note.height,color:note.cell.fill});
+    const {x,y,width,height}=note;
+    const edges=[{axis:"h",pos:y,from:x,to:x+width},{axis:"v",pos:x+width,from:y,to:y+height},
+      {axis:"h",pos:y+height,from:x,to:x+width},{axis:"v",pos:x,from:y,to:y+height}];
+    edges.forEach((edge,side)=>{if(!note.cell.edges[side])lines.push({...edge,virtual:true});});
+    for(const {start,end,thickness,color} of pdfCellEdges(note)){
+      if(Math.abs(start[1]-end[1])<.8)lines.push({axis:"h",pos:start[1],from:Math.min(start[0],end[0]),to:Math.max(start[0],end[0]),color,width:thickness});
+      else if(Math.abs(start[0]-end[0])<.8)lines.push({axis:"v",pos:start[0],from:Math.min(start[1],end[1]),to:Math.max(start[1],end[1]),color,width:thickness});
+    }
+  }
+  return {lines,fills};
+}
+
+function pdfGridCoordinates(values) {
+  const result=[];
+  for(const value of values.sort((a,b)=>a-b)){
+    if(!result.length||value-result.at(-1)>1.7)result.push(value);
+  }
+  return result;
+}
+
+function pdfGridBorder(lines,axis,pos,from,to) {
+  const matches=lines.filter(line=>line.axis===axis&&Math.abs(line.pos-pos)<=1.9&&line.to>=from-1&&line.from<=to+1)
+    .sort((a,b)=>a.from-b.from);
+  let covered=from,style=null;
+  for(const line of matches){
+    if(line.from>covered+2)break;
+    if(line.to>covered){covered=line.to;style=line;}
+    if(covered>=to-2)return style;
+  }
+  return null;
+}
+
+function pdfClipboardGrids(view) {
+  const {lines,fills}=pdfClipboardGridLines(view);
+  // Split intersecting lines into independent table candidates.
+  if(lines.length>2400)return [];
+  const parent=lines.map((_,i)=>i);
+  const find=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
+  for(let i=0;i<lines.length;i++)for(let j=i+1;j<lines.length;j++){
+    const a=lines[i],b=lines[j];
+    const touches=a.axis===b.axis ? Math.abs(a.pos-b.pos)<=1.9&&a.from<=b.to+2&&b.from<=a.to+2
+      : (a.pos>=b.from-2&&a.pos<=b.to+2&&b.pos>=a.from-2&&b.pos<=a.to+2);
+    if(touches)parent[find(j)]=find(i);
+  }
+  const groups=new Map();
+  lines.forEach((line,i)=>{const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(line);});
+  const grids=[];
+  for(const group of groups.values()){
+    const xs=pdfGridCoordinates(group.filter(l=>l.axis==="v").map(l=>l.pos));
+    const ys=pdfGridCoordinates(group.filter(l=>l.axis==="h").map(l=>l.pos));
+    const cols=xs.length-1,rows=ys.length-1;
+    if(cols<1||rows<1||cols>MAX_COLS||rows>MAX_ROWS||cols*rows>5000||cols*rows<2)continue;
+    const x=xs[0],y=ys[0],width=xs.at(-1)-x,height=ys.at(-1)-y;
+    if(!pdfGridBorder(group,"h",y,x,x+width)||!pdfGridBorder(group,"h",y+height,x,x+width)||
+      !pdfGridBorder(group,"v",x,y,y+height)||!pdfGridBorder(group,"v",x+width,y,y+height))continue;
+    const owners=Array.from({length:rows*cols},(_,i)=>i);
+    const owner=i=>{while(owners[i]!==i){owners[i]=owners[owners[i]];i=owners[i];}return i;};
+    for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+      const i=r*cols+c;
+      if(c+1<cols&&!pdfGridBorder(group,"v",xs[c+1],ys[r],ys[r+1]))owners[owner(i+1)]=owner(i);
+      if(r+1<rows&&!pdfGridBorder(group,"h",ys[r+1],xs[c],xs[c+1]))owners[owner(i+cols)]=owner(i);
+    }
+    const cells=new Map();
+    owners.forEach((_,i)=>{
+      const r=Math.floor(i/cols),c=i%cols,key=owner(i);
+      const cell=cells.get(key)||{r1:r,r2:r,c1:c,c2:c,count:0};
+      cell.r1=Math.min(cell.r1,r);cell.r2=Math.max(cell.r2,r);
+      cell.c1=Math.min(cell.c1,c);cell.c2=Math.max(cell.c2,c);cell.count++;
+      cells.set(key,cell);
+    });
+    if([...cells.values()].some(c=>c.count!==(c.r2-c.r1+1)*(c.c2-c.c1+1)))continue;
+    if(cells.size<2)continue;
+    grids.push({x,y,width,height,xs,ys,rows,cols,cells:[...cells.values()],lines:group,fills});
+  }
+  return grids.sort((a,b)=>a.y-b.y||a.x-b.x);
+}
+
+function pdfClipboardIntersects(box,area) {
+  return box.x<area.x+area.width&&box.x+box.width>area.x&&box.y<area.y+area.height&&box.y+box.height>area.y;
+}
+function pdfClipboardContains(area,x,y) {
+  return x>=area.x-1&&x<=area.x+area.width+1&&y>=area.y-1&&y<=area.y+area.height+1;
+}
+
+function pdfClipboardCellText(cell,runs,view) {
+  let previous=null;
+  const ordered=runs.sort((a,b)=>Math.abs(a.item.box.y-b.item.box.y)<Math.min(a.item.box.height,b.item.box.height)*.5
+    ? a.item.box.x-b.item.box.x : a.item.box.y-b.item.box.y);
+  for(const {item,from,to} of ordered){
+    if(previous){
+      const newLine=Math.abs(item.box.y-previous.box.y)>Math.min(item.box.height,previous.box.height)*.65;
+      cell.append(newLine?document.createElement("br"):" ");
+    }
+    const span=document.createElement("span");
+    span.textContent=item.run.text.slice(from,to);
+    span.style.fontSize=item.run.size+"pt";
+    if(item.format.bold)span.style.fontWeight="bold";
+    if(item.format.italic)span.style.fontStyle="italic";
+    if(item.format.family)span.style.fontFamily=item.format.family;
+    const native=typeof item.group==="number"?item.run:null;
+    span.style.color=item.run.color||(native&&samplePdfText(native,view).color)||"#111111";
+    cell.append(span);previous=item;
+  }
+  if(!cell.childNodes.length)cell.append(document.createElement("br"));
+  return ordered;
+}
+
+function pdfClipboardTable(grid,ranges,view) {
+  const table=document.createElement("table");
+  table.style.borderCollapse="collapse";
+  const body=table.createTBody();
+  const paintedBorders=grid.lines.filter(line=>!line.virtual);
+  for(let r=0;r<grid.rows;r++){
+    const row=body.insertRow();
+    row.style.height=(grid.ys[r+1]-grid.ys[r])*pointsToPixels+"px";
+    for(const c of grid.cells.filter(c=>c.r1===r).sort((a,b)=>a.c1-b.c1)){
+      const td=row.insertCell(),x=grid.xs[c.c1],right=grid.xs[c.c2+1],y=grid.ys[c.r1],bottom=grid.ys[c.r2+1];
+      td.colSpan=c.c2-c.c1+1;td.rowSpan=c.r2-c.r1+1;
+      td.style.width=(right-x)*pointsToPixels+"px";
+      td.style.height=(bottom-y)*pointsToPixels+"px";
+      td.style.verticalAlign="middle";
+      td.style.whiteSpace="pre-wrap";
+      const fill=grid.fills.findLast(f=>pdfClipboardContains(f,(x+right)/2,(y+bottom)/2));
+      td.style.backgroundColor=fill?.color || "#ffffff";
+      for(const [side,axis,pos,from,to] of [["Top","h",y,x,right],["Bottom","h",bottom,x,right],["Left","v",x,y,bottom],["Right","v",right,y,bottom]]){
+        const border=pdfGridBorder(paintedBorders,axis,pos,from,to);
+        if(border)td.style["border"+side]=Math.max(1,border.width*pointsToPixels)+"px solid "+(border.color||"#333333");
+      }
+      const assigned=ranges.filter(({item})=>pdfClipboardContains({x,y,width:right-x,height:bottom-y},item.box.x+item.box.width/2,item.box.y+item.box.height/2));
+      const ordered=pdfClipboardCellText(td,assigned,view);
+      if(ordered.length){
+        const minX=Math.min(...ordered.map(r=>r.item.box.x)),maxX=Math.max(...ordered.map(r=>r.item.box.x+r.item.box.width));
+        const leftGap=minX-x,rightGap=right-maxX;
+        td.style.textAlign=Math.abs(leftGap-rightGap)<Math.max(3,(right-x)*.12)?"center":rightGap<leftGap*.35?"right":"left";
+      }
+    }
+  }
+  return table;
+}
+
+function pdfClipboardNativePicture(view,box) {
+  const frame=fittedOfficeImage({width:box.width*pointsToPixels,height:box.height*pointsToPixels},600,800);
+  const canvas=document.createElement("canvas");canvas.width=frame.width;canvas.height=frame.height;
+  const ctx=canvas.getContext("2d");
+  try {
+    if(box.object?.bitmap)ctx.drawImage(box.object.bitmap,0,0,frame.width,frame.height);
+    else {
+      const sx=view.canvas.width/view.viewport.width,sy=view.canvas.height/view.viewport.height;
+      ctx.drawImage(view.canvas,box.x*sx,box.y*sy,box.width*sx,box.height*sy,0,0,frame.width,frame.height);
+    }
+    let src=canvas.toDataURL("image/png");
+    if(src.length>imageDataLimit)src=canvas.toDataURL("image/jpeg",.72);
+    return validatedOfficeImage({...frame,src,alt:"PDF picture"});
+  } catch{return null;}
+}
+
+function pdfRichClipboard(view,ranges,cover,fallback) {
+  if(!ranges?.length&&!cover)return fallback;
+  const all=pdfSelectableRuns(view),selected=new Map(ranges.map(r=>[r.item.run,r]));
+  const candidates=pdfClipboardGrids(view).filter(grid=>{
+    const inside=all.filter(item=>pdfClipboardContains(grid,item.box.x+item.box.width/2,item.box.y+item.box.height/2));
+    return inside.length>=2&&inside.every(item=>{
+      const range=selected.get(item.run);
+      return range?.from===0&&range.to===item.run.text.length;
+    })&&(!cover||pdfClipboardContains(cover,grid.x+grid.width/2,grid.y+grid.height/2));
+  });
+  const pictures=[];
+  if(cover){
+    for(const box of view.clipboardGeometry?.images||[]){
+      if(!pdfClipboardIntersects(box,cover))continue;
+      const image=pdfClipboardNativePicture(view,box);
+      if(image)pictures.push({box,image});
+    }
+    for(const note of pdfSession.notes.filter(n=>n.page===view.number&&n.image)){
+      const box=pdfImageSpace(note);
+      if(pdfClipboardIntersects(box,cover)){
+        const size=fittedOfficeImage({width:box.width*pointsToPixels,height:box.height*pointsToPixels},600,800);
+        pictures.push({box,image:{...note.image,...size}});
+      }
+    }
+  }
+  if(!candidates.length&&!pictures.length)return fallback;
+  const primary=candidates[0];
+  const cols=Math.max(1,...candidates.map(g=>g.cols),pictures.length>1?2:1);
+  const table=document.createElement("table");
+  table.dataset.officePdfLayout="true";table.style.borderCollapse="collapse";
+  const columnWidths=primary?primary.xs.slice(1).map((x,i)=>(x-primary.xs[i])*pointsToPixels):Array(cols).fill(140);
+  table.dataset.pdfWidths=JSON.stringify(columnWidths);
+  const body=table.createTBody();
+  const blocks=[];
+  for(const grid of candidates){
+    const table=pdfClipboardTable(grid,ranges,view);
+    blocks.push({y:grid.y,table,cols:grid.cols});
+  }
+  const outside=ranges.filter(({item})=>!candidates.some(grid=>pdfClipboardContains(grid,item.box.x+item.box.width/2,item.box.y+item.box.height/2)));
+  for(const range of outside)blocks.push({y:range.item.box.y,range});
+  for(const picture of pictures){
+    let block=blocks.find(b=>b.pictures&&Math.abs(b.y-picture.box.y)<Math.min(picture.box.height,b.pictures[0].box.height)*.5&&b.pictures.length<cols);
+    if(!block){
+      block={y:picture.box.y,pictures:[]};
+      // Keep pictures which overlap a table immediately after that table.
+      for(const grid of candidates)if(pdfClipboardIntersects(grid,picture.box))block.y=Math.max(block.y,grid.y+grid.height+.1);
+      blocks.push(block);
+    }
+    block.pictures.push(picture);
+  }
+  for(const block of blocks.sort((a,b)=>a.y-b.y)){
+    if(block.table){
+      const rows=[...block.table.rows];
+      if(block.cols<cols)for(const row of rows){const td=row.insertCell();td.colSpan=cols-block.cols;}
+      body.append(...rows);
+    }else if(block.range){
+      const td=body.insertRow().insertCell();td.colSpan=cols;
+      pdfClipboardCellText(td,[block.range],view);
+    }else{
+      const row=body.insertRow();
+      const pics=block.pictures.sort((a,b)=>a.box.x-b.box.x);
+      row.style.height=Math.max(...pics.map(p=>p.image.height))+8+"px";
+      for(const [i,pic] of pics.entries()){
+        const td=row.insertCell();
+        td.colSpan=Math.floor(cols*(i+1)/pics.length)-Math.floor(cols*i/pics.length);
+        td.style.textAlign="center";td.append(makeOfficeImage(pic.image));
+      }
+    }
+  }
+  const html=table.outerHTML;
+  return html.length<=MAX_WORKSPACE_SIZE ? {text:fallback.text,html,rich:true} : fallback;
 }
 
 function pdfWordImageElement(image) {
