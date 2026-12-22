@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v147-2">
+<meta name="office-lite-build" content="v148-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -672,7 +672,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.147</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.148</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1502,6 +1502,8 @@
       <option value="landscape">Landscape</option>
       <option value="portrait">Portrait</option>
     </select>
+    <button id="image-room-undo" type="button" title="Undo Image Room edit (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z" disabled>Undo</button>
+    <button id="image-room-redo" type="button" title="Redo Image Room edit (Ctrl+Y)" aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z" disabled>Redo</button>
     <button id="image-room-add" class="primary" type="button" autofocus title="Add one or more images to the page">Add Images…</button>
     <button id="image-room-current" type="button" title="Place a copy of the image from the editor">Add Current Image</button>
     <button id="image-room-measure" type="button" aria-pressed="false" title="Measure the print distance in millimetres">Measure</button>
@@ -17940,6 +17942,6 @@ restorePdfTabPreference();
 })();
 </script>
 <script src="./image-editor-v140.js?v=140"></script>
-<script src="./image-room-v126.js?v=129"></script>
+<script src="./image-room-v148.js?v=148"></script>
 </body>
 </html>
