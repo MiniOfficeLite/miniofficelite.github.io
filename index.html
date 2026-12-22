@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v147-1">
+<meta name="office-lite-build" content="v147-2">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -16335,7 +16335,10 @@ async function copySelectedPdfAreaImage(area) {
     let copied = false;
     if (navigator.clipboard?.write && typeof ClipboardItem === "function") {
       try {
-        await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);
+        await navigator.clipboard.write([new ClipboardItem({
+          "image/png":blob,
+          "text/html":new Blob([makeOfficeImage(image).outerHTML],{type:"text/html"})
+        })]);
         copied = true;
       } catch { /* Paste Image remains available inside OfficeLite. */ }
     }

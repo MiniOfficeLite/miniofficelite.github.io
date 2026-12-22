@@ -1,5 +1,5 @@
 // Update this build and the office-lite-build meta tag together for each release.
-const build = 'v147-1';
+const build = 'v147-2';
 const cachePrefix = 'mini-office-lite-';
 const cacheName = cachePrefix + build;
 const appUrl = new URL('./', self.location);
