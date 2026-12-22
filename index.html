@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v145-1">
+<meta name="office-lite-build" content="v146-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -672,7 +672,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.145</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.146</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1736,7 +1736,7 @@
   <button type="button" role="menuitem" data-edit="paste-values" tabindex="-1" hidden>Paste values</button>
   <button type="button" role="menuitem" data-edit="paste-formatting" tabindex="-1" hidden>Paste formatting</button>
   <button type="button" role="menuitem" data-edit="paste-system" tabindex="-1" hidden>Paste from system clipboard</button>
-  <button type="button" role="menuitem" data-pdf-edit="pdf-paste-image" tabindex="-1" hidden>Paste Cut Image</button>
+  <button type="button" role="menuitem" data-pdf-edit="pdf-paste-image" tabindex="-1" hidden>Paste Image</button>
   <button type="button" role="menuitem" data-pdf-edit="pdf-select-image" tabindex="-1" hidden>Select Image to Move</button>
   <button type="button" role="menuitem" data-pdf-edit="pdf-mirror-x" tabindex="-1" hidden>Mirror Left/Right</button>
   <button type="button" role="menuitem" data-pdf-edit="pdf-mirror-y" tabindex="-1" hidden>Flip Top/Bottom</button>
@@ -1746,6 +1746,7 @@
   <button type="button" role="menuitem" data-pdf-edit="pdf-replace-image" tabindex="-1" hidden>Replace selected with image…</button>
   <button type="button" role="menuitem" data-edit="link" data-pdf-edit="pdf-link-tool" data-pdf-label tabindex="-1" hidden>Add Link…</button>
   <button type="button" role="menuitem" data-edit="open-link" tabindex="-1" hidden>Open Link</button>
+  <button type="button" role="menuitem" data-pdf-edit="pdf-copy-area-image" tabindex="-1" hidden>Copy selection as image</button>
   <button type="button" role="menuitem" data-pdf-edit="pdf-cut-selection" tabindex="-1" hidden>Cut Selection</button>
   <button type="button" role="menuitem" data-pdf-edit="pdf-clear-selection" data-pdf-label tabindex="-1" hidden>Clear selected content</button>
   <button type="button" role="menuitem" data-pdf-edit="pdf-cancel-text" tabindex="-1" hidden>Deselect</button>
@@ -6520,8 +6521,13 @@ function openEditMenu(x, y, target, trigger = null) {
         if (action === "paste") button.querySelector("span").textContent = "Paste";
         continue;
       }
+      if (command === "pdf-copy-area-image") {
+        button.hidden = !target.pdfArea;
+        button.disabled = button.hidden || !pdfSession?.canCopy;
+        continue;
+      }
       if (action === "copy" || command === "pdf-select-text") {
-        button.hidden = !target.pdfTextBlock;
+        button.hidden = !target.pdfTextBlock && !(action === "copy" && target.pdfArea);
         button.disabled = button.hidden || (action === "copy" && !pdfSession?.canCopy);
         continue;
       }
@@ -7076,6 +7082,10 @@ editMenu.addEventListener("click", event => {
       if (button.dataset.edit === "copy") void copyPdfSelectedText(selection);
       else if (button.dataset.edit === "paste") void pastePdfSelectedText(selection);
       else if (button.dataset.edit === "select-all" && restorePdfTextSelection(selection)) selection.entry.input.select();
+    } else if (target.pdfArea && button.dataset.edit === "copy") {
+      void copySelectedPdfArea(target.pdfArea);
+    } else if (target.pdfArea && button.dataset.pdfEdit === "pdf-copy-area-image") {
+      void copySelectedPdfAreaImage(target.pdfArea);
     } else if (button.dataset.edit === "copy" && target.pdfTextBlock) {
       void copyPdfTextBlock(target.pdfTextBlock);
     } else if (button.dataset.pdfEdit === "pdf-select-text" && target.pdfTextBlock) {
@@ -12936,6 +12946,7 @@ function refreshPdfControls() {
   byId("pdf-cut-selection").disabled = pdfBusy || Boolean(pdfPendingNote) || !pdfCutBounds();
   byId("pdf-paste-image").disabled = pdfBusy || !pdfImageClipboard;
   byId("pdf-discard-cut").disabled = pdfBusy || !pdfImageClipboard;
+  byId("pdf-discard-cut").textContent = pdfImageClipboard?.copied ? "Discard Copy" : "Discard Cut";
   byId("pdf-insert-image").disabled = busy || !editing || !ready;
   pdfPasteButton.disabled = busy || !editing || !ready;
   pdfLinkTool.hidden = selectedImage;
@@ -12943,7 +12954,7 @@ function refreshPdfControls() {
   pdfLinkTool.disabled = busy || !editing || !ready || Boolean(pdfPendingNote);
   const clearSelection = byId("pdf-clear-selection");
   const canClearSelection = hasSelection && !pdfSelectedNote?.clear;
-  clearSelection.textContent = pdfImageClipboard && !canClearSelection ? "Clear Cut Clipboard" : "Clear selected content";
+  clearSelection.textContent = pdfImageClipboard && !canClearSelection ? "Clear Image Clipboard" : "Clear selected content";
   clearSelection.disabled = pdfBusy || (!canClearSelection && !pdfImageClipboard);
   const manual = byId("pdf-manual-select");
   manual.disabled = byId("pdf-select-all").disabled = busy || !editing || !ready || !pdfSession?.canModifyContents;
@@ -12973,7 +12984,7 @@ function pdfHelpText() {
   if (pdfOriginal) return "Showing the original PDF. Choose Return to edits to resume.";
   if (!pdfEditing) return "Scroll to read or use Previous and Next to jump between pages.";
   if (!pdfSession.canAnnotate) return "This PDF’s permissions allow viewing only.";
-  return "Click text to position the cursor, or drag to select letters. Hold Shift and drag to select an area.";
+  return "Click to type, or drag from text or blank space to select letters. Choose Manual Select to select an area."
 }
 
 function pdfPageTextRegions(viewport, { items, styles }, page) {
@@ -13391,7 +13402,7 @@ async function preparePdfViews() {
       };
       setPdfPageSize(view, viewport);
       element.onclick = event => {
-        if (view.skipTextClick || event.shiftKey || event.target.closest("button,a,input,textarea") ||
+        if (view.skipTextClick || pdfManualSelection || event.shiftKey || event.target.closest("button,a,input,textarea") ||
             !pdfEditing || pdfOriginal || !view.rendered || pdfBusy) return;
         const point = pdfPagePoint(view, event);
         pdfPasteAnchor = { view, ...point };
@@ -13474,7 +13485,8 @@ async function preparePdfViews() {
       element.onpointerdown = event => {
         view.skipTextClick = false;
         if (pdfImageTransformOpen && !event.shiftKey && !event.target.closest("button, textarea")) finishPdfText(pdfHelpText());
-        startPdfArea(view, event);
+        if (event.shiftKey || pdfManualSelection) startPdfArea(view, event);
+        else if (!event.target.closest("button,a,input,textarea")) beginPdfBlankDrag(view, event);
       };
       for (const handle of view.imageFrame.querySelectorAll("button")) {
         handle.onpointerdown = event => startPdfObjectGesture(view, pdfSelectedNote, event, handle.dataset.imageHandle);
@@ -13487,9 +13499,10 @@ async function preparePdfViews() {
       };
       element.onpointerup = event => {
         if (pdfTextDrag?.view === view && pdfTextDrag.pointer === event.pointerId) {
+          const drag = pdfTextDrag;
           updatePdfTextDrag(event);
           pdfTextDrag = null;
-          view.skipTextClick = true;
+          view.skipTextClick = !drag.blank || drag.moved;
           event.preventDefault();
         } else if (pdfObjectGesture?.view === view) {
           view.skipTextClick = pdfObjectGesture.active;
@@ -13921,22 +13934,23 @@ function pdfRangeCaret(item, point) {
   return carets.reduce((best, caret) => Math.abs(caret.x - point.x) < Math.abs(best.x - point.x) ? caret : best).offset;
 }
 
-function displayPdfRange(drag, target, point) {
-  const { view, runs, first, firstOffset } = drag;
-  const a = runs.indexOf(first), b = runs.indexOf(target);
-  const edge = pdfRangeCaret(target, point);
-  const backward = b < a || (b === a && edge < firstOffset);
-  const start = backward ? b : a, end = backward ? a : b;
-  const low = backward ? edge : firstOffset, high = backward ? firstOffset : edge;
-  const parts = [], rects = [];
-  for (let i = start; i <= end; i++) {
-    const item = runs[i];
-    const from = i === start ? low : 0, to = i === end ? high : item.run.text.length;
+function pdfRangeBoundary(runs, point) {
+  if (!runs.length) return null;
+  let top = Infinity, bottom = -Infinity;
+  for (const {box} of runs) {
+    top = Math.min(top, box.y);
+    bottom = Math.max(bottom, box.y + box.height);
+  }
+  if (point.y <= top) return {item:runs[0], offset:0};
+  if (point.y >= bottom) return {item:runs.at(-1), offset:runs.at(-1).run.text.length};
+  const item = pdfRangeRunAt(runs, point, true);
+  return {item, offset:pdfRangeCaret(item, point)};
+}
+
+function pdfRangeContent(ranges) {
+  const parts = [];
+  for (const {item,from,to} of ranges) {
     if (from >= to) continue;
-    const carets = pdfRangeCarets(item);
-    const left = carets.find(caret => caret.offset === from)?.x ?? item.box.x;
-    const right = carets.find(caret => caret.offset === to)?.x ?? item.box.x + item.box.width;
-    rects.push(pdfSvg("rect", { x:left, y:item.box.y, width:right-left, height:item.box.height }));
     const previous = parts.at(-1)?.item;
     const rowBreak = previous && Math.abs(item.box.y - previous.box.y) > Math.min(item.box.height, previous.box.height) * .65;
     const gap = previous && item.box.x - previous.box.x - previous.box.width;
@@ -13946,21 +13960,51 @@ function displayPdfRange(drag, target, point) {
     });
     parts.push({ item, separator, content });
   }
-  const text = parts.map(part => part.separator + part.content.text).join("");
-  const html = '<div style="white-space:pre-wrap">' + parts.map(part => part.separator + part.content.html).join("") + '</div>';
+  return { text:parts.map(part => part.separator + part.content.text).join(""),
+    html:'<div style="white-space:pre-wrap">' + parts.map(part => part.separator + part.content.html).join("") + "</div>" };
+}
+
+function displayPdfRange(drag, target, point, edge = pdfRangeCaret(target, point)) {
+  const { view, runs, first, firstOffset } = drag;
+  const a = runs.indexOf(first), b = runs.indexOf(target);
+  const backward = b < a || (b === a && edge < firstOffset);
+  const start = backward ? b : a, end = backward ? a : b;
+  const low = backward ? edge : firstOffset, high = backward ? firstOffset : edge;
+  const ranges = [], rects = [];
+  for (let i = start; i <= end; i++) {
+    const item = runs[i];
+    const from = i === start ? low : 0, to = i === end ? high : item.run.text.length;
+    if (from >= to) continue;
+    const carets = pdfRangeCarets(item);
+    const left = carets.find(caret => caret.offset === from)?.x ?? item.box.x;
+    const right = carets.find(caret => caret.offset === to)?.x ?? item.box.x + item.box.width;
+    rects.push(pdfSvg("rect", { x:left, y:item.box.y, width:right-left, height:item.box.height }));
+    ranges.push({item,from,to});
+  }
+  const content = pdfRangeContent(ranges);
   view.rangeHighlight.setAttribute("viewBox", "0 0 " + view.viewport.width + " " + view.viewport.height);
   view.rangeHighlight.replaceChildren(...rects);
-  pdfRangeSelection = text ? { view, content:{ text, html } } : null;
+  pdfRangeSelection = content.text ? { view, content } : null;
   refreshPdfControls();
-  pdfMessage.textContent = text ? "Drag across words and cells. Right-click or press Ctrl+C to copy the selected letters." : pdfHelpText();
+  pdfMessage.textContent = content.text ? "Drag across words and cells. Right-click or press Ctrl+C to copy the selected letters." : pdfHelpText();
 }
 
 function extendPdfTextDrag(drag, event) {
-  if (!drag.entry?.replacing && !drag.runs) return false;
+  if (!drag.entry?.replacing && !drag.runs && !drag.blank) return false;
   const { view } = drag;
   const point = pdfPagePoint(view, event);
+  if (drag.blank && !drag.runs) {
+    const runs = pdfSelectableRuns(view);
+    const first = pdfRangeBoundary(runs, drag.startPoint);
+    if (!first) return true;
+    pdfSelectedNote = pdfSelectedSource = pdfEditView = null;
+    displayPdfNotes(view);
+    Object.assign(drag, {runs, first:first.item, firstOffset:first.offset});
+    pdfScroll.focus({preventScroll:true});
+  }
   if (drag.runs) {
-    displayPdfRange(drag, pdfRangeRunAt(drag.runs, point, true), point);
+    const edge = pdfRangeBoundary(drag.runs, point);
+    displayPdfRange(drag, edge.item, point, edge.offset);
     return true;
   }
   drag.candidates ||= pdfSelectableRuns(view);
@@ -13982,6 +14026,53 @@ function extendPdfTextDrag(drag, event) {
   pdfScroll.focus({preventScroll:true});
   displayPdfRange(drag,last,point);
   return true;
+}
+
+function beginPdfBlankDrag(view, event) {
+  if (event.button !== 0 || event.pointerType === "touch" || !event.isPrimary ||
+      event.ctrlKey || event.metaKey || event.altKey || pdfPendingNote || pdfBusy ||
+      !pdfEditing || pdfOriginal || !view.rendered) return;
+  if (!finishPdfInlineEntry(true)) return;
+  const hasText = view.regions.length || pdfSession.notes.some(note => note.page === view.number && note.text);
+  if (!hasText) {
+    startPdfArea(view, event, true);
+    return;
+  }
+  pdfTextDrag = {blank:true, entry:null, view, pointer:event.pointerId,
+    startX:event.clientX, startY:event.clientY, startPoint:pdfPagePoint(view,event), moved:false};
+  event.preventDefault();
+  view.element.setPointerCapture(event.pointerId);
+}
+
+function schedulePdfSelectionScroll(drag, event) {
+  if (!drag) return;
+  drag.scrollX = event.clientX;
+  drag.scrollY = event.clientY;
+  if (drag.scrollFrame) return;
+  drag.scrollFrame = requestAnimationFrame(() => scrollPdfSelection(drag));
+}
+
+function scrollPdfSelection(drag) {
+  drag.scrollFrame = 0;
+  if (pdfTextDrag !== drag && pdfAreaDrag !== drag) return;
+  const frame = pdfScroll.getBoundingClientRect();
+  const left = frame.left + pdfScroll.clientLeft, top = frame.top + pdfScroll.clientTop;
+  const right = left + pdfScroll.clientWidth, bottom = top + pdfScroll.clientHeight;
+  const page = drag.view.element.getBoundingClientRect();
+  const dx = pdfPageScrollSpeed(drag.scrollX, left, right, page.left, page.right);
+  const dy = pdfPageScrollSpeed(drag.scrollY, top, bottom, page.top, page.bottom);
+  if (!dx && !dy) return;
+  const beforeX = pdfScroll.scrollLeft, beforeY = pdfScroll.scrollTop;
+  pdfScroll.scrollLeft += dx;
+  pdfScroll.scrollTop += dy;
+  if (beforeX === pdfScroll.scrollLeft && beforeY === pdfScroll.scrollTop) return;
+  const position = {clientX:drag.scrollX, clientY:drag.scrollY};
+  if (pdfTextDrag === drag) extendPdfTextDrag(drag, position);
+  else {
+    drag.end = pdfPagePoint(drag.view, position);
+    displayPdfArea(drag.view);
+  }
+  drag.scrollFrame = requestAnimationFrame(() => scrollPdfSelection(drag));
 }
 
 function beginPdfTextDrag(entry, event, pointer, selectCharacter = false) {
@@ -14007,7 +14098,10 @@ function updatePdfTextDrag(event) {
   if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 2) return;
   drag.moved = true;
   event.preventDefault();
-  if (extendPdfTextDrag(drag, event)) return;
+  if (extendPdfTextDrag(drag, event)) {
+    schedulePdfSelectionScroll(drag, event);
+    return;
+  }
   const { input } = drag.entry;
   const bounds = input.getBoundingClientRect();
   if (event.clientY < bounds.top) input.scrollTop -= 15;
@@ -14116,11 +14210,17 @@ async function copyPdfRange(selection) {
 }
 
 pdfScroll.addEventListener("copy", event => {
-  if (!pdfRangeSelection || !event.clipboardData) return;
+  if (!event.clipboardData) return;
+  const area = selectedPdfCopyArea();
+  if (!pdfRangeSelection && !area) return;
   event.preventDefault();
   event.stopPropagation();
   if (!pdfSession?.canCopy) return;
-  const { content } = pdfRangeSelection;
+  const content = pdfRangeSelection?.content || pdfAreaTextContent(area);
+  if (!content.text) {
+    void copySelectedPdfAreaImage(area);
+    return;
+  }
   rememberPdfTextClipboard(content);
   putSheetOnClipboard(event.clipboardData, content);
   pdfMessage.textContent = "Selected PDF text copied.";
@@ -14387,7 +14487,7 @@ function pdfTextHitBox(region, note) {
 }
 
 function bindPdfTextTarget(button, view, region, note = null) {
-  button.onclick = () => selectPdfText(view, region, note);
+  button.onclick = () => { if (!pdfManualSelection) selectPdfText(view, region, note); };
   button.onpointerdown = event => {
     if (event.button !== 0 || event.pointerType === "touch" || !event.isPrimary || event.shiftKey ||
         event.ctrlKey || event.metaKey || event.altKey || pdfManualSelection || pdfPendingNote ||
@@ -14777,8 +14877,8 @@ function displayPdfArea(view) {
   if (!view.selection.hidden) positionPdfControl(view.selection, box, view.viewport);
 }
 
-function startPdfArea(view, event) {
-  if (event.button !== 0 || (!event.shiftKey && !pdfManualSelection) || !view.rendered || !pdfEditing || pdfOriginal || pdfBusy ||
+function startPdfArea(view, event, force = false) {
+  if (event.button !== 0 || (!force && !event.shiftKey && !pdfManualSelection) || !view.rendered || !pdfEditing || pdfOriginal || pdfBusy ||
       pdfPendingNote || !pdfSession.canModifyContents || event.target.closest(".pdf-page-entry")) return;
   if (!finishPdfInlineEntry(true)) return;
   const point = pdfPagePoint(view, event);
@@ -14807,6 +14907,7 @@ function sizePdfArea(view, event) {
     activatePdfAreaDrag(view, event);
   }
   displayPdfArea(view);
+  schedulePdfSelectionScroll(pdfAreaDrag, event);
 }
 
 function samplePdfAreaBackground(view, box) {
@@ -14847,6 +14948,7 @@ function finishPdfArea(view, event) {
     return;
   }
   selectPdfPageArea(view, cover);
+  pdfScroll.focus({preventScroll:true});
 }
 
 function selectPdfPageArea(view, cover) {
@@ -14867,7 +14969,7 @@ function selectPdfPageArea(view, cover) {
   pdfTextColor.value = "#111111";
   refreshPdfControls();
   updatePdfSelection();
-  pdfMessage.textContent = "Area selected. Double-click to type, or right-click for replacement options.";
+  pdfMessage.textContent = "Area selected. Right-click to copy text or copy as an image, including tables and graphics.";
 }
 
 byId("pdf-manual-select").onclick = () => {
@@ -14910,7 +15012,7 @@ byId("pdf-clear-selection").onclick = () => {
   const canClearSelection = Boolean(pdfEditView && (pdfSelectedSource || pdfSelectedNote) && !pdfSelectedNote?.clear);
   clearPdfClipboard();
   if (canClearSelection) clearPdfSelection(hadCut ? "Selection and cut clipboard cleared." : undefined);
-  else if (hadCut) pdfMessage.textContent = "Cut clipboard cleared.";
+  else if (hadCut) pdfMessage.textContent = "Image clipboard cleared.";
 };
 
 function pdfObjectGeometry(view, note) {
@@ -15090,7 +15192,7 @@ function updatePdfObjectGeometry(gesture) {
   updatePdfObjectPreview(gesture);
 }
 
-function pdfImageScrollSpeed(point, low, high, pageLow, pageHigh) {
+function pdfPageScrollSpeed(point, low, high, pageLow, pageHigh) {
   const band = Math.min(46, (high - low) / 4);
   if (point < low + band && pageLow < low) {
     return -Math.min(20, (low + band - point) * .38, low - pageLow + 1);
@@ -15108,8 +15210,8 @@ function scrollPdfObjectGesture(gesture) {
   const left = frame.left + pdfScroll.clientLeft, top = frame.top + pdfScroll.clientTop;
   const right = left + pdfScroll.clientWidth, bottom = top + pdfScroll.clientHeight;
   const page = gesture.view.element.getBoundingClientRect();
-  const dx = pdfImageScrollSpeed(gesture.x, left, right, page.left, page.right);
-  const dy = pdfImageScrollSpeed(gesture.y, top, bottom, page.top, page.bottom);
+  const dx = pdfPageScrollSpeed(gesture.x, left, right, page.left, page.right);
+  const dy = pdfPageScrollSpeed(gesture.y, top, bottom, page.top, page.bottom);
   if (!dx && !dy) return;
   const position = [pdfScroll.scrollLeft, pdfScroll.scrollTop];
   pdfScroll.scrollLeft += dx;
@@ -15869,8 +15971,9 @@ function openPdfPageMenu(view, event, element) {
   }
   pdfPasteAnchor = { view, ...point };
   const image = keepArea ? null : pdfImageAtPoint(view, point, target);
-  const pdfTextBlock = !image && target && pdfEditView === view ? selectedPdfTextBlock() : null;
-  openEditMenu(event.clientX, event.clientY, { mode: "pdf", view, image, pdfTextBlock });
+  const pdfTextBlock = !keepArea && !image && target && pdfEditView === view ? selectedPdfTextBlock() : null;
+  const pdfArea = keepArea ? {view, box:area} : null;
+  openEditMenu(event.clientX, event.clientY, { mode: "pdf", view, image, pdfTextBlock, pdfArea });
   return true;
 }
 
@@ -16101,7 +16204,7 @@ function visiblePdfPageTarget(anchor = null) {
   return best;
 }
 
-async function copyPdfArea(view, box) {
+async function copyPdfArea(view, box, raw = false) {
   const { viewport, canvas } = view;
   const ratioX = canvas.width / viewport.width, ratioY = canvas.height / viewport.height;
   const crop = document.createElement("canvas");
@@ -16163,7 +16266,58 @@ async function copyPdfArea(view, box) {
   }
   const blob = await new Promise(resolve => crop.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("Could not copy PDF area");
-  return loadOfficeRaster(blob, "Cut from page " + view.number);
+  return raw ? blob : loadOfficeRaster(blob, "Cut from page " + view.number);
+}
+
+function selectedPdfCopyArea() {
+  return pdfEditView && pdfSelectedSource?.index == null && pdfSelectedSource?.cover && !pdfSelectedNote && !pdfInlineEntry
+    ? {view:pdfEditView, box:pdfSelectedSource.cover} : null;
+}
+
+function pdfAreaTextContent({view, box}) {
+  const ranges = [];
+  for (const item of pdfSelectableRuns(view)) {
+    const b = item.box;
+    if (b.y + b.height <= box.y || b.y >= box.y + box.height ||
+        b.x + b.width <= box.x || b.x >= box.x + box.width) continue;
+    const from = pdfRangeCaret(item, {x:box.x}), to = pdfRangeCaret(item, {x:box.x+box.width});
+    ranges.push({item,from,to});
+  }
+  return pdfRangeContent(ranges);
+}
+
+async function copySelectedPdfArea(area) {
+  if (!area || !pdfSession?.canCopy) return;
+  const content = pdfAreaTextContent(area);
+  if (!content.text) {
+    await copySelectedPdfAreaImage(area);
+    return;
+  }
+  rememberPdfTextClipboard(content);
+  const copied = copyThroughBrowserEvent(content, pdfScroll) || await writePdfTextClipboard(content);
+  pdfMessage.textContent = copied ? "Selected PDF page text copied." : "Clipboard access failed. Press Ctrl+C.";
+}
+
+async function copySelectedPdfAreaImage(area) {
+  if (!area || !pdfSession?.canCopy || pdfBusy) return;
+  const {view,box} = area;
+  await runPdfEdit("Copying the selected area…", "Could not copy this PDF selection.", async () => {
+    const blob = await copyPdfArea(view, box, true);
+    const image = await loadOfficeRaster(blob, "Copied from page " + view.number);
+    pdfImageClipboard = {image, width:box.width, height:box.height, copied:true};
+    invalidateSheetCopy();
+    documentCopyIsCurrent = false;
+    pdfTextClipboard = null;
+    let copied = false;
+    if (navigator.clipboard?.write && typeof ClipboardItem === "function") {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);
+        copied = true;
+      } catch { /* Paste Image remains available inside OfficeLite. */ }
+    }
+    refreshPdfControls();
+    pdfMessage.textContent = copied ? "Selected area copied as an image." : "Selected area copied. Use Paste Image in OfficeLite.";
+  });
 }
 
 byId("pdf-cut-selection").onclick = () => {
@@ -16191,7 +16345,7 @@ function clearPdfClipboard() {
 byId("pdf-discard-cut").onclick = () => {
   if (pdfBusy || !pdfImageClipboard) return;
   clearPdfClipboard();
-  pdfMessage.textContent = "Cut clipboard cleared.";
+  pdfMessage.textContent = "Image clipboard cleared.";
 };
 
 function addPdfLinkAnnotation(writer, output, page, viewport, note, url) {
