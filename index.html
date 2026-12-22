@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v149-1">
+<meta name="office-lite-build" content="v150-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -105,6 +105,13 @@
   #btn-mode-image { --tool-background: #faebd2; --tool-ink: #683a10; }
   :root[data-theme="dark"] #btn-mode-image { --tool-background: #59401e; --tool-ink: #ffe3ba; }
   #image-editor { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: auto; }
+  .office-drawing-toolbar label { display:inline-flex;align-items:center;gap:5px;white-space:nowrap; }
+  .office-drawing-toolbar input[type=number] { width:65px; }
+  .office-drawing-toolbar[hidden] { display:none; }
+  #office-drawing-page[data-selected]::after { content:"";position:absolute;inset:0;background:#80808022;outline:2px dashed #14699a;pointer-events:none; }
+  #pdf-drawing[aria-pressed="true"], #image-drawing[aria-pressed="true"] { background:var(--tool-background,var(--canvas));border-color:var(--accent); }
+  .office-drawing-preview { position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:9; }
+  [data-drawing] .pdf-page, [data-drawing] .pdf-page button, [data-drawing] .image-preview-frame, [data-drawing] #image-room-canvas { cursor:crosshair !important;touch-action:none; }
   .image-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--paper); }
   .image-options { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; padding: 8px 12px; background: var(--paper); border-bottom: 1px solid var(--line); }
   .image-options fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -151,6 +158,7 @@
   #image-room h2 { margin: 0 6px 0 0; font-size: 17px; white-space: nowrap; }
   #image-room [aria-pressed="true"] { background: var(--accent); color: white; border-color: var(--accent); }
   #image-room button, #image-room select { font-size: 16px; min-height: 36px; }
+  #image-room-controls { min-height: 90px; }
   #image-room-controls select { max-width: min(205px, 100%); }
   #image-room-close { margin-left: auto; }
   #image-room-workspace { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: none; }
@@ -241,6 +249,8 @@
   .pdf-toolbar output { min-width: 6.5em; text-align: center; color: var(--quiet); font-variant-numeric: tabular-nums; }
   .pdf-text-form :is(input, textarea) { min-height: 34px; border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px; background: var(--paper); }
 
+  #pdf-edit-tools { flex-wrap:nowrap; flex:none; overflow-x:auto; scrollbar-width:thin; }
+  #pdf-edit-tools > * { flex:none; }
   #pdf-text-size { width: 58px; }
   #pdf-text-color { width: 34px; padding: 3px; }
   #pdf-scroll { overflow: auto; position: relative; padding: 14px; background: var(--canvas); flex: 1; min-height: 0; }
@@ -270,7 +280,11 @@
   .pdf-page-entry { user-select: text; cursor: text; }
   .pdf-page-entry[data-replacing] { overflow: auto; }
   .pdf-page-entry::selection { background: #c4c7ca; color: #111111; }
-  .pdf-range-highlight { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:3; }
+  .pdf-content-highlight, .pdf-range-highlight { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .pdf-content-highlight { z-index:2; }
+  .pdf-table-highlight rect { fill:#a5a8ab; fill-opacity:.15; }
+  .pdf-image-highlight rect, .pdf-image-highlight polygon { fill:#969a9e; fill-opacity:.28; }
+  .pdf-range-highlight { z-index:3; }
   .pdf-range-highlight rect { fill:#a5a8ab; fill-opacity:.48; }
   .pdf-web-link { display: block; position: absolute; pointer-events: auto; cursor: pointer; }
   .pdf-web-link:hover, .pdf-web-link:focus-visible { outline: 1px dashed #1657b8; }
@@ -684,7 +698,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.149</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.150</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -773,6 +787,7 @@
     <option value="formatting">Formatting only</option>
   </select>
   <button id="sheet-link-tool" type="button" aria-haspopup="dialog">Add Link…</button>
+  <button id="sheet-drawing-tools" type="button" aria-haspopup="dialog">Drawing Tools ▾</button>
   <button id="sheet-manual-select" type="button" aria-pressed="false" title="Drag across cells without opening the cell editor">Manual Select</button>
   <button id="sheet-select-all" type="button" title="Select all cells in the current sheet">Select All</button>
   <select id="sheet-select-scope" aria-label="Select">
@@ -884,6 +899,7 @@
   <button data-doc-edit="copy" title="Copy selected text (Ctrl+C)">Copy</button>
   <button data-doc-edit="paste" title="Paste at the selection (Ctrl+V)">Paste</button>
   <button id="doc-link-tool" type="button" aria-haspopup="dialog">Add Link…</button>
+  <button id="doc-drawing-tools" type="button" aria-haspopup="dialog">Drawing Tools ▾</button>
   <button id="doc-manual-select" type="button" aria-pressed="false" title="Drag across a rectangular range of table cells">Manual Select</button>
   <button id="doc-select-all" type="button" title="Select the entire document">Select All</button>
   <select id="doc-select-scope" aria-label="Select">
@@ -1288,9 +1304,11 @@
   <div id="pdf-edit-tools" class="pdf-text-form" role="toolbar" aria-label="PDF editing tools" hidden>
     <input id="pdf-text-size" type="number" min="6" max="72" value="14" aria-label="PDF text size in points">
     <input id="pdf-text-color" type="color" value="#111111" aria-label="PDF text color">
+    <button id="pdf-copy" type="button" disabled title="Copy selected PDF content">Copy</button>
     <button id="pdf-paste" type="button" title="Paste from the clipboard (Ctrl+V)">Paste</button>
     <button id="pdf-manual-select" type="button" aria-pressed="false" title="Drag to select an area on the PDF">Manual Select</button>
     <button id="pdf-select-all" type="button" title="Select the entire visible PDF page">Select All</button>
+    <button id="pdf-drawing" type="button" aria-pressed="false">Drawing Tools</button>
     <button id="pdf-insert-image" type="button">Add Image…</button>
     <button id="pdf-link-tool" type="button" aria-haspopup="dialog">Add Link…</button>
     <button id="pdf-clear-selection" type="button" disabled>Clear selected content</button>
@@ -1330,7 +1348,11 @@
       title="Open Image Room and select a rectangular area to print">Rectangle Select</button>
     <button id="image-measure" type="button" aria-pressed="false" aria-controls="image-measure-layer"
       title="Open an image to measure its print size" disabled>Measure</button>
-    <button id="image-copy" type="button" disabled title="Copy the image or crop selection to the clipboard">Copy Image</button>
+    <button id="image-copy" type="button" disabled title="Copy the image or crop selection to the clipboard">Copy</button>
+    <button id="image-paste" type="button">Paste</button>
+    <button id="image-drawing" type="button" aria-pressed="false">Drawing Tools</button>
+    <button id="image-drawing-undo" type="button" disabled>Undo</button>
+    <button id="image-drawing-redo" type="button" disabled>Redo</button>
     <button id="image-to-pdf" type="button" disabled title="Add the image or crop selection to a PDF page">Add to PDF</button>
     <button id="image-save" type="button" disabled>Save As…</button>
     <button id="image-print-preview" type="button" aria-haspopup="dialog" aria-controls="image-print-dialog"
@@ -1507,6 +1529,25 @@
     <p id="image-photo-note" hidden><span id="image-photo-note-text"></span> <a id="image-photo-guide" target="_blank" rel="noopener noreferrer" hidden>Official photo rules</a></p>
   </div>
 </section>
+<dialog id="office-drawing-dialog" class="clipboard-dialog" aria-labelledby="office-drawing-title" style="width:min(840px,95vw);max-height:95vh">
+  <h2 id="office-drawing-title">Drawing Tools</h2>
+  <div id="office-drawing-dialog-controls" class="image-tools">
+    <button id="office-drawing-toggle" type="button" aria-pressed="false">Tools</button>
+    <button id="office-drawing-undo" type="button" disabled>Undo</button>
+    <button id="office-drawing-redo" type="button" disabled>Redo</button>
+    <button id="office-drawing-all" type="button">Select All</button>
+    <button id="office-drawing-copy" type="button">Copy</button>
+    <button id="office-drawing-paste" type="button">Paste</button>
+  </div>
+  <div id="office-drawing-page" style="position:relative;width:100%;aspect-ratio:720/360;background:white;border:1px solid var(--line);cursor:crosshair;touch-action:none">
+    <canvas id="office-drawing-canvas" width="720" height="360" style="display:block;width:100%;height:100%;touch-action:none"></canvas>
+  </div>
+  <p id="office-drawing-status" role="status">Choose a tool and draw.</p>
+  <div class="dialog-actions">
+    <button id="office-drawing-cancel" type="button">Cancel</button>
+    <button id="office-drawing-insert" type="button" class="primary" disabled>Insert Drawing</button>
+  </div>
+</dialog>
 <dialog id="image-room" aria-labelledby="image-room-title">
   <div class="image-tools" id="image-room-controls">
     <h2 id="image-room-title">Image Room</h2>
@@ -1535,12 +1576,18 @@
     <button id="image-room-edit" type="button" title="Unlock the frozen layout for editing" disabled>Edit</button>
     <button id="image-room-freeze" type="button" aria-pressed="false" title="Freeze the page or rectangle for saving and printing" disabled>Freeze</button>
     <button id="image-room-save" type="button" aria-haspopup="dialog" aria-controls="image-room-save-dialog"
-      title="Save the page or rectangle as a 300 ppi PNG" disabled>Save</button>
+      title="Save the page or rectangle as a 300 ppi PNG" disabled>Save As…</button>
     <button id="image-room-preview" type="button" aria-haspopup="dialog" aria-controls="image-print-dialog" title="Preview the full page or selected rectangle">Print Preview</button>
     <button id="image-room-zoom" type="button" aria-label="Reset zoom to fit"
       title="Reset zoom to fit. Use the mouse wheel or pinch to zoom.">Zoom 100%</button>
     <button id="image-room-close" type="button">Close Room</button>
     <input id="image-room-files" type="file" accept="image/*,.svg,.avif,.bmp,.ico,.heic,.heif,.tif,.tiff" multiple hidden>
+  </div>
+  <div id="image-room-common" class="image-tools" aria-label="Image Room selection and drawing tools">
+    <button id="image-room-all" type="button">Select All</button>
+    <button id="image-room-copy" type="button">Copy</button>
+    <button id="image-room-paste" type="button">Paste</button>
+    <button id="image-room-drawing" type="button" aria-pressed="false">Drawing Tools</button>
   </div>
   <div id="image-room-workspace">
     <div id="image-room-stage">
@@ -1721,6 +1768,7 @@
     <div class="pdf-source-links"></div>
     <div class="pdf-text-targets"></div>
     <div class="pdf-notes"></div>
+    <svg class="pdf-content-highlight" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><g class="pdf-table-highlight"></g><g class="pdf-image-highlight"></g></svg>
     <textarea class="pdf-page-entry" aria-label="Type on PDF page" tabindex="-1" rows="1" maxlength="200" spellcheck="false" hidden></textarea>
     <svg class="pdf-range-highlight" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"></svg>
     <div class="pdf-selection" hidden></div>
@@ -2110,6 +2158,7 @@ if(__exports != exports)module.exports = exports;return module.exports}));
 <script src="./office-autosave-v133.js"></script>
 <script src="./office-print-v132.js"></script>
 <script src="./office-linked-workbooks-v133.js"></script>
+<script src="./office-drawing-v150.js"></script>
 <script>
 const DEFAULT_ROWS = 30;
 const DEFAULT_COLS = 14;
@@ -12452,6 +12501,63 @@ insertImageInput.onchange = async () => {
   }
 };
 
+// The same drawing toolbar provides a transparent drawing surface for
+// sheets and documents. Insert through their existing picture pipeline.
+(() => {
+  const dialog=byId("office-drawing-dialog"),canvas=byId("office-drawing-canvas"),page=byId("office-drawing-page");
+  const ctx=canvas.getContext("2d"),status=byId("office-drawing-status");
+  const undo=byId("office-drawing-undo"),redo=byId("office-drawing-redo"),insert=byId("office-drawing-insert");
+  let target,drawings=[],pictures=[],history=[],future=[];
+  const tools=officeDrawing.toolbar(byId("office-drawing-toggle"),byId("office-drawing-dialog-controls"),()=>{});
+  function display(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    for(const picture of pictures)ctx.drawImage(picture,0,0,canvas.width,canvas.height);
+    for(const drawing of drawings)officeDrawing.paint(ctx,drawing);
+    undo.disabled=!history.length;redo.disabled=!future.length;insert.disabled=!pictures.length&&!drawings.length;
+  }
+  function change(next,images=pictures){history.push({drawings,pictures});future=[];drawings=next;pictures=images;display();}
+  function step(from,to){const state=from.pop();if(!state)return;to.push({drawings,pictures});({drawings,pictures}=state);display();}
+  const binding=officeDrawing.bind(canvas,page,tools,{
+    enabled:()=>dialog.open,size:()=>canvas,items:()=>drawings,drawing:item=>item,
+    add:d=>change([...drawings,d]),erase:items=>change(drawings.filter(d=>!items.has(d))),
+    copyLasso:points=>officeDrawing.clippedImage(canvas,points),status:message=>status.textContent=message
+  });
+  undo.onclick=()=>step(history,future);redo.onclick=()=>step(future,history);
+  byId("office-drawing-all").onclick=()=>{binding.clear();page.setAttribute("data-selected","");status.textContent="Entire drawing selected. Choose Copy.";};
+  page.addEventListener("pointerdown",()=>page.removeAttribute("data-selected"),true);
+  byId("office-drawing-copy").onclick=async()=>{
+    try{await officeDrawing.copyImage(new Promise(resolve=>canvas.toBlob(resolve,"image/png")));documentCopyIsCurrent=sheetCopyIsCurrent=false;status.textContent="Drawing copied.";}
+    catch(error){status.textContent=error.message;}
+  };
+  async function addFiles(files){const images=await Promise.all(files.map(file=>createImageBitmap(file)));change(drawings,[...pictures,...images]);}
+  byId("office-drawing-paste").onclick=async()=>{try{await officeDrawing.pasteImages(addFiles);}catch(error){status.textContent=error.message;}};
+  dialog.addEventListener("paste",event=>{const files=Array.from(event.clipboardData.files).filter(file=>file.type.startsWith("image/"));if(files.length){event.preventDefault();void addFiles(files);}});
+  function open(){
+    if(fileActionBusy)return;
+    if(currentMode==="excel"&&sheetDetails.protected)return protectedSheetMessage();
+    commitOpenCell();
+    if(currentMode==="excel"&&!hasSheetSelection){setStatus("Select a cell for the drawing.");return;}
+    target=captureEditTarget();drawings=[];pictures=[];history=[];future=[];binding.clear();page.removeAttribute("data-selected");display();
+    dialog.showModal();tools.set(true,false);status.textContent="Choose a tool and draw. Insert when ready.";
+  }
+  for(const id of ["sheet-drawing-tools","doc-drawing-tools"]){
+    const button=byId(id);button.onmousedown=event=>event.preventDefault();button.onclick=open;
+  }
+  byId("office-drawing-cancel").onclick=()=>dialog.close();
+  dialog.addEventListener("close",()=>{tools.set(false,false);binding.clear();const unique=new Set([...pictures,...history.flatMap(s=>s.pictures),...future.flatMap(s=>s.pictures)]);for(const image of unique)image.close();});
+  insert.onclick=async()=>{
+    if(!target||!pasteTargetIsCurrent(target))return;
+    insert.disabled=true;
+    try{
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+      const image=await loadOfficeRaster(blob,"Drawing");
+      dialog.close();
+      if(!pasteTargetIsCurrent(target))return;
+      if(target.mode==="excel")insertSpreadsheetImage(target.cell,image);
+      else {focusEditTarget(target);if(document.execCommand("insertHTML",false,makeOfficeImage(fittedOfficeImage(image,520,420)).outerHTML)){finishDocumentFormatting();setStatus("Drawing added to the document.");}}
+    }catch(error){status.textContent=error.message;insert.disabled=false;}
+  };
+})();
 const DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const SHEET_DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const WORD_DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
@@ -12915,6 +13021,24 @@ let pdfSelectedSource = null;
 let pdfBusy = false;
 let pdfSelectedNote = null;
 let pdfPendingNote = null;
+const pdfDrawing = officeDrawing.toolbar(byId("pdf-drawing"), pdfEditTools, active => {
+  if (active) {
+    if (!finishPdfInlineEntry(true)) { pdfDrawing.set(false,false); return; }
+    pdfManualSelection = false;
+    finishPdfText("Choose a drawing tool and drag on the page. Choose Done to resume text editing.");
+  } else {
+    for (const view of pdfViews) view.drawingBinding?.clear();
+    pdfMessage.textContent = pdfHelpText();
+  }
+  refreshPdfControls();
+});
+byId("pdf-copy").onpointerdown = event => event.preventDefault();
+byId("pdf-copy").onclick = () => {
+  if (pdfRangeSelection) void copyPdfRange(pdfRangeSelection);
+  else if (pdfInlineEntry) void copyPdfSelectedText(getPdfTextSelection(pdfInlineEntry));
+  else if (selectedPdfCopyArea()) void copySelectedPdfArea(selectedPdfCopyArea());
+};
+
 
 function pdfResource(name) {
   if (!pdfResourceReader) {
@@ -12998,6 +13122,9 @@ function refreshPdfControls() {
   const loading = fileActionBusy || pdfLoadInProgress;
   const hasPdf = Boolean(pdfSession);
   const busy = loading || pdfBusy;
+  pdfDrawing.enable(Boolean(editing && ready && !busy));
+  pdfDialog.toggleAttribute("data-drawing",pdfDrawing.active);
+  byId("pdf-copy").disabled = busy || !editing || !pdfSession?.canCopy || !(pdfRangeSelection || pdfInlineEntry || pdfSelectedNote?.image || selectedPdfCopyArea());
   updatePrintControl();
   if (menuTarget?.mode === "pdf" && (!editing || busy)) closeEditMenu();
   for (const id of ["pdf-open", "btn-new-pdf", "btn-open-pdf", "btn-view-pdf", "btn-edit-pdf"]) byId(id).disabled = busy;
@@ -13184,6 +13311,7 @@ function displayPdfNotes(view = null) {
   const notes = pdfSession.notes.filter(note => note.page === view.number);
   const replacements = new Map();
   for (const note of notes) {
+    if (note.drawing) { ink.append(officeDrawing.pathElement(note.drawing)); continue; }
     const { source } = note;
     if (source) {
       if (source.index != null) replacements.set(source.index, note);
@@ -13498,10 +13626,23 @@ async function preparePdfViews() {
         targets: element.querySelector(".pdf-text-targets"), notes: element.querySelector(".pdf-notes"),
         linkLayer: element.querySelector(".pdf-source-links"),
         entry: element.querySelector(".pdf-page-entry"),
+        contentHighlight: element.querySelector(".pdf-content-highlight"),
+        imageHighlight: element.querySelector(".pdf-image-highlight"),
+        tableHighlight: element.querySelector(".pdf-table-highlight"),
         rangeHighlight: element.querySelector(".pdf-range-highlight"),
         selection: element.querySelector(".pdf-selection"), imageFrame: element.querySelector(".pdf-image-frame"),
         imageItems: new Map(), linkLabels: new Map(), selectionItems: new Map(), regions: [],
       };
+      view.drawingBinding = officeDrawing.bind(element,element,pdfDrawing,{
+        enabled:()=>pdfEditing&&!pdfOriginal&&!pdfBusy&&view.rendered,
+        size:()=>view.viewport,
+        items:()=>pdfSession.notes.filter(note=>note.page===view.number&&note.drawing),
+        drawing:note=>note.drawing,
+        status:message=>pdfMessage.textContent=message,
+        copyLasso:async points=>{if(!pdfSession.canCopy)throw new Error("This PDF does not allow copying.");const box=officeDrawing.selectionBounds(points);const bitmap=await createImageBitmap(await copyPdfArea(view,box,true));try{return await officeDrawing.clippedImage(bitmap,points,box);}finally{bitmap.close();}},
+        add:drawing=>changePdfNotes([...pdfSession.notes,{page:view.number,drawing,text:"",...officeDrawing.bounds(drawing)}],"Drawing added. Undo or continue drawing.",view.number),
+        erase:items=>changePdfNotes(pdfSession.notes.filter(note=>!items.has(note)),"Drawing erased.",view.number)
+      });
       setPdfPageSize(view, viewport);
       element.onclick = event => {
         if (view.skipTextClick || pdfManualSelection || event.shiftKey || event.target.closest("button,a,input,textarea") ||
@@ -13659,7 +13800,7 @@ function setPdfEditMode(edit) {
   if (!finishPdfInlineEntry(true)) return;
   hideLinkPreview();
   pdfEditing = Boolean(edit && pdfSession?.canAnnotate);
-  if (!pdfEditing) pdfManualSelection = false;
+  if (!pdfEditing) { pdfManualSelection = false; pdfDrawing.set(false,false); }
   pdfOriginal = false;
   resetPdfText();
   displayPdfNotes();
@@ -13691,6 +13832,7 @@ function activatePdfTab() {
 }
 
 function leavePdfTab() {
+  pdfDrawing.set(false);
   finishPdfInlineEntry(true);
   if (menuTarget?.mode === "pdf") closeEditMenu();
   pdfDialog.hidden = true;
@@ -13912,6 +14054,7 @@ document.addEventListener("fullscreenchange", () => {
 
 pdfDialog.addEventListener("keydown", event => {
   if (event.key !== "Escape" || pdfBusy) return;
+  if (pdfDrawing.active) { event.preventDefault(); pdfDrawing.set(false); return; }
   if (pdfFullScreenActive) {
     event.preventDefault();
     pdfFullScreen.click();
@@ -13960,8 +14103,10 @@ function pdfCharacterRange(input, hit) {
 }
 
 function clearPdfRangeSelection() {
-  pdfRangeSelection?.view.rangeHighlight.replaceChildren();
+  const view = pdfRangeSelection?.view;
+  view?.rangeHighlight.replaceChildren();
   pdfRangeSelection = null;
+  if(view)displayPdfContentHighlights(view);
 }
 
 // Original text uses PDF extraction order, which keeps separately drawn words
@@ -13987,7 +14132,7 @@ function pdfSelectableRuns(view) {
     if (note) add(note, note);
     else add(region.index, region, region);
   }
-  const added = notes.filter(note => note.source?.index == null && !note.image && !note.clear && !note.url)
+  const added = notes.filter(note => note.source?.index == null && !note.image && !note.drawing && !note.clear && !note.url)
     .sort((a, b) => Math.abs(a.y - b.y) < Math.min(a.size, b.size) * .5 ? a.x - b.x : a.y - b.y);
   for (const note of added) {
     const start = runs.length;
@@ -14089,9 +14234,15 @@ function displayPdfRange(drag, target, point, edge = pdfRangeCaret(target, point
   const cover = start === 0 && end === runs.length - 1 && low === 0 && high === runs.at(-1).run.text.length
     ? {x:0,y:0,width:view.viewport.width,height:view.viewport.height}
     : drag.blank ? pdfDragBox({start:drag.startPoint,end:point}) : null;
-  pdfRangeSelection = content.text ? { view, content, ranges, cover } : null;
+  const pictures = pdfSelectionPictures(view,cover);
+  const tables = pdfSelectedGrids(view,ranges,cover,runs);
+  pdfRangeSelection = content.text || pictures.length ? { view, content, ranges, cover, pictures, tables } : null;
+  displayPdfContentHighlights(view);
   refreshPdfControls();
-  pdfMessage.textContent = content.text ? "Drag across words and cells. Right-click or press Ctrl+C to copy the selected letters." : pdfHelpText();
+  const selectedObjects = [tables.length && tables.length + (tables.length===1?" table":" tables"),
+    pictures.length && pictures.length + (pictures.length===1?" image":" images")].filter(Boolean).join(" and ");
+  pdfMessage.textContent = selectedObjects ? "Selected " + selectedObjects + (content.text?" with text":"") + ". Right-click or press Ctrl+C to copy."
+    : content.text ? "Drag across words and cells. Right-click or press Ctrl+C to copy the selected letters." : pdfHelpText();
 }
 
 function extendPdfTextDrag(drag, event) {
@@ -14443,6 +14594,7 @@ function startPdfInlineEntry(view, point, replacing = false) {
   input.hidden = false;
   if (replacing) displayPdfNotes(view);
   input.focus({ preventScroll: true });
+  refreshPdfControls();
   // A collapsed caret lets the next drag select an exact substring without
   // starting a drag of the entire previously selected text run.
   if (replacing) input.setSelectionRange(value.length, value.length);
@@ -14882,6 +15034,7 @@ window.addEventListener("resize", hideLinkPreview);
 previewOpenLink.addEventListener("click", hideLinkPreview);
 
 pdfLinkTool.onclick = () => {
+  pdfDrawing.set(false);
   officeLinkTarget = null;
   const note = pdfSelectedNote;
   showLinkDialog(note?.url ? note.text : "", note?.url, true);
@@ -14982,6 +15135,7 @@ function displayPdfArea(view) {
     : pdfEditView === view && pdfSelectedSource && !pdfSelectedNote?.image ? pdfTextHitBox(pdfSelectedSource, pdfSelectedNote) : null;
   view.selection.hidden = !box || !box.width || !box.height;
   if (!view.selection.hidden) positionPdfControl(view.selection, box, view.viewport);
+  displayPdfContentHighlights(view);
 }
 
 function startPdfArea(view, event, force = false) {
@@ -15080,6 +15234,7 @@ function selectPdfPageArea(view, cover) {
 }
 
 byId("pdf-manual-select").onclick = () => {
+  pdfDrawing.set(false);
   if (!finishPdfInlineEntry(true)) return;
   clearPdfRangeSelection();
   pdfManualSelection = !pdfManualSelection;
@@ -15088,6 +15243,7 @@ byId("pdf-manual-select").onclick = () => {
   pdfMessage.textContent = pdfManualSelection ? "Drag across the PDF page to select an area." : pdfHelpText();
 };
 byId("pdf-select-all").onclick = () => {
+  pdfDrawing.set(false);
   if (!pdfEditing || pdfOriginal || pdfBusy || !pdfSession?.canModifyContents || !finishPdfInlineEntry(true)) return;
   clearPdfRangeSelection();
   const view = visiblePdfPageTarget(pdfPasteAnchor)?.view;
@@ -15205,6 +15361,7 @@ function displayPdfImageFrame(view) {
   const note = pdfEditView === view && pdfSelectedNote?.image ? pdfSelectedNote : null;
   view.imageFrame.hidden = !pdfImageTransformOpen || !note || !view.rendered || !pdfEditing || pdfOriginal;
   if (!view.imageFrame.hidden) positionPdfImageControl(view.imageFrame, pdfObjectGeometry(view, note), view.viewport);
+  displayPdfContentHighlights(view);
 }
 
 function updatePdfSelection() {
@@ -15527,6 +15684,7 @@ function pdfImageReplacementTarget() {
 }
 
 function choosePdfImages(replace = false, anchor = null) {
+  pdfDrawing.set(false);
   if (pdfBusy || !pdfEditing || pdfOriginal || !finishPdfInlineEntry(true)) return;
   const target = replace ? pdfImageReplacementTarget() : visiblePdfPageTarget(anchor);
   if (!target) {
@@ -16148,7 +16306,7 @@ function pasteOnPdf(readClip) {
   });
 }
 
-pdfPasteButton.onclick = () => pasteOnPdf(async () => {
+pdfPasteButton.onclick = () => { pdfDrawing.set(false); return pasteOnPdf(async () => {
   const local = currentOfficePdfClipboard();
   if (local?.writePending) return local;
   try {
@@ -16161,7 +16319,7 @@ pdfPasteButton.onclick = () => pasteOnPdf(async () => {
     pdfMessage.textContent = "Press Ctrl+V or Command+V to paste into the PDF.";
     return null;
   }
-});
+}); };
 
 document.addEventListener("paste", event => {
   const inline = pdfInlineEntry?.input === event.target ? pdfInlineEntry : null;
@@ -16323,6 +16481,7 @@ async function copyPdfArea(view, box, raw = false) {
   context.setTransform(sx, 0, 0, sy, -box.x * sx, -box.y * sy);
   for (const note of pdfSession.notes) {
     if (note.page !== view.number) continue;
+    if (note.drawing) { officeDrawing.paint(context,note.drawing); continue; }
     const source = note.source;
     if (source) {
       context.fillStyle = "rgb(" + source.background.join(",") + ")";
@@ -16478,6 +16637,14 @@ function pdfDrawColor(writer, hex) {
 async function drawPdfNote(writer, output, page, viewport, fontFor, note) {
   const unit = Math.hypot(viewport.transform[0], viewport.transform[1]);
   const angle = writer.degrees(viewport.rotation);
+  if(note.drawing){
+    const d=note.drawing;
+    const path=officeDrawing.pathData(d,p=>{const [x,y]=viewport.convertToPdfPoint(p.x,p.y);return [x,-y];});
+    page.drawSvgPath(path,{x:0,y:0,borderWidth:d.width/unit,borderColor:pdfDrawColor(writer,d.stroke),
+      color:d.fill?pdfDrawColor(writer,d.fill):undefined,opacity:d.opacity,borderOpacity:d.opacity,
+      borderLineCap:writer.LineCapStyle.Round});
+    return;
+  }
   if (note.source) {
     const { cover, background } = note.source;
     const [left, bottom] = viewport.convertToPdfPoint(cover.x, cover.y + cover.height);
@@ -16640,7 +16807,7 @@ function collectPdfWordText(page, viewport, content, annotations, notes) {
     text.push({ ...region, url: link?.href, dir: content.items[region.index].dir });
   }
   for (const note of notes) {
-    if (note.image || note.clear) continue;
+    if (note.image || note.drawing || note.clear) continue;
     for (const run of note.runs || [note]) {
       const size = run.size || 11;
       const { bold, italic } = pdfTextFormat(run);
@@ -16703,7 +16870,7 @@ function pdfWordParagraphs(runs, pageWidth) {
   });
 }
 
-function pdfWordImageRegions(viewport, operators, ops) {
+function pdfWordImageRegions(viewport, operators, ops, includeLarge = false) {
   const stack = [], images = [];
   let matrix = new DOMMatrix(viewport.transform);
   for (const [index, operator] of operators.fnArray.entries()) {
@@ -16720,9 +16887,9 @@ function pdfWordImageRegions(viewport, operators, ops) {
       const y = Math.max(0, Math.min(...corners.map(point => point.y)));
       const width = Math.min(viewport.width, Math.max(...corners.map(point => point.x))) - x;
       const height = Math.min(viewport.height, Math.max(...corners.map(point => point.y))) - y;
-      if (width >= 8 && height >= 8 && width * height < viewport.width * viewport.height * .74 &&
+      if (width >= 8 && height >= 8 && (includeLarge || width * height < viewport.width * viewport.height * .74) &&
           !images.some(image => Math.abs(image.x - x) + Math.abs(image.y - y) + Math.abs(image.width - width) + Math.abs(image.height - height) < 2)) {
-        images.push({ x, y, width, height, imageId:operator === ops.paintImageXObject ? args[0] : null,
+        images.push({ x, y, width, height, points:[corners[0],corners[1],corners[3],corners[2]], imageId:operator === ops.paintImageXObject ? args[0] : null,
           inlineImage:operator === ops.paintInlineImageXObject ? args[0] : null });
       }
     }
@@ -16789,12 +16956,14 @@ function pdfClipboardGeometry(page, viewport, operators, ops) {
       }
     }
   }
-  const images=pdfWordImageRegions(viewport,operators,ops).map(box=>{
+  const allImages=pdfWordImageRegions(viewport,operators,ops,true);
+  const largeImages=allImages.filter(box=>box.width*box.height>=viewport.width*viewport.height*.74);
+  const images=allImages.filter(box=>!largeImages.includes(box)).map(box=>{
     let object;
     try {object=box.inlineImage|| (box.imageId && page.objs.get(box.imageId));} catch { /* Use rendered canvas crop if needed. */ }
     return {...box,object};
   });
-  return {lines,fills,images,paintedText};
+  return {lines,fills,images,largeImages,paintedText};
 }
 
 function applyPdfPaintedTextColors(regions, paintedText) {
@@ -16864,6 +17033,14 @@ function pdfGridBorder(lines,axis,pos,from,to) {
 }
 
 function pdfClipboardGrids(view) {
+  const cached=view.clipboardGrids;
+  if(cached?.notes===pdfSession.notes&&cached.geometry===view.clipboardGeometry)return cached.grids;
+  const grids=buildPdfClipboardGrids(view);
+  view.clipboardGrids={notes:pdfSession.notes,geometry:view.clipboardGeometry,grids};
+  return grids;
+}
+
+function buildPdfClipboardGrids(view) {
   const {lines,fills}=pdfClipboardGridLines(view);
   // Split intersecting lines into independent table candidates.
   if(lines.length>2400)return [];
@@ -16991,31 +17168,91 @@ function pdfClipboardNativePicture(view,box) {
   } catch{return null;}
 }
 
-function pdfRichClipboard(view,ranges,cover,fallback) {
-  if(!ranges?.length&&!cover)return fallback;
-  const all=pdfSelectableRuns(view),selected=new Map(ranges.map(r=>[r.item.run,r]));
-  const candidates=pdfClipboardGrids(view).filter(grid=>{
+function pdfSelectedGrids(view,ranges,cover,all=pdfSelectableRuns(view)) {
+  const selected=new Map(ranges.map(r=>[r.item.run,r]));
+  return pdfClipboardGrids(view).filter(grid=>{
     const inside=all.filter(item=>pdfClipboardContains(grid,item.box.x+item.box.width/2,item.box.y+item.box.height/2));
     return inside.length>=2&&inside.every(item=>{
       const range=selected.get(item.run);
       return range?.from===0&&range.to===item.run.text.length;
     })&&(!cover||pdfClipboardContains(cover,grid.x+grid.width/2,grid.y+grid.height/2));
   });
+}
+
+// Shared by the visual selection and the rich clipboard, so a shaded
+// picture always corresponds to an actual picture included by Copy.
+function pdfSelectionPictures(view,cover) {
+  if(!cover||cover.width<=0||cover.height<=0)return [];
   const pictures=[];
-  if(cover){
-    for(const box of view.clipboardGeometry?.images||[]){
-      if(!pdfClipboardIntersects(box,cover))continue;
-      const image=pdfClipboardNativePicture(view,box);
-      if(image)pictures.push({box,image});
-    }
-    for(const note of pdfSession.notes.filter(n=>n.page===view.number&&n.image)){
-      const box=pdfImageSpace(note);
-      if(pdfClipboardIntersects(box,cover)){
-        const size=fittedOfficeImage({width:box.width*pointsToPixels,height:box.height*pointsToPixels},600,800);
-        pictures.push({box,image:{...note.image,...size}});
-      }
+  for(const box of view.clipboardGeometry?.images||[]){
+    if(pdfClipboardIntersects(box,cover))pictures.push({box});
+  }
+  for(const note of pdfSession.notes.filter(n=>n.page===view.number&&(n.image||n.drawing))){
+    const box=note.drawing?officeDrawing.bounds(note.drawing):pdfImageSpace(note);
+    if(pdfClipboardIntersects(box,cover))pictures.push({box,note});
+  }
+  return pictures;
+}
+
+function pdfIntersectionBox(a,b) {
+  const x=Math.max(a.x,b.x),y=Math.max(a.y,b.y);
+  const width=Math.min(a.x+a.width,b.x+b.width)-x;
+  const height=Math.min(a.y+a.height,b.y+b.height)-y;
+  return width>0&&height>0?{x,y,width,height}:null;
+}
+
+function displayPdfContentHighlights(view) {
+  const {imageHighlight,tableHighlight,contentHighlight}=view;
+  imageHighlight.replaceChildren();
+  tableHighlight.replaceChildren();
+  if(!view.rendered||!pdfEditing||pdfOriginal||pdfInlineEntry?.view===view)return;
+  const range=pdfRangeSelection?.view===view?pdfRangeSelection:null;
+  const area=pdfAreaDrag?.view===view&&pdfAreaDrag.active?pdfDragBox(pdfAreaDrag)
+    : pdfEditView===view&&pdfSelectedSource?.index==null&&!pdfSelectedNote?pdfSelectedSource?.cover:null;
+  const pictures=range?.pictures||pdfSelectionPictures(view,area);
+  const selectedImage=pdfEditView===view&&pdfSelectedNote?.image?pdfSelectedNote:null;
+  contentHighlight.setAttribute("viewBox","0 0 "+view.viewport.width+" "+view.viewport.height);
+  const tableBoxes=range?.tables || (area ? pdfClipboardGrids(view).map(table=>pdfIntersectionBox(table,area)).filter(Boolean) : []);
+  for(const {x,y,width,height} of tableBoxes)tableHighlight.append(pdfSvg("rect",{x,y,width,height}));
+  for(const {box,note} of pictures){
+    if(note?.drawing){imageHighlight.append(pdfSvg("rect",{...box}));}
+    else if(note){
+      const rect=pdfSvg("rect",{});
+      positionPdfSvgImage(rect,pdfObjectGeometry(view,note));
+      imageHighlight.append(rect);
+    } else {
+      const {x,y,width,height}=box;
+      if(box.points && Math.abs(box.points[0].y-box.points[1].y)>.5 && Math.abs(box.points[0].x-box.points[1].x)>.5){
+        imageHighlight.append(pdfSvg("polygon",{points:box.points.map(p=>p.x+","+p.y).join(" ")}));
+      } else imageHighlight.append(pdfSvg("rect",{x,y,width,height}));
     }
   }
+  if(selectedImage&&!pictures.some(p=>p.note===selectedImage)){
+    const rect=pdfSvg("rect",{});
+    positionPdfSvgImage(rect,pdfObjectGeometry(view,selectedImage));
+    imageHighlight.append(rect);
+  }
+  // A scanned page is copied as a visual crop, rather than individual pictures.
+  if(area&&!pictures.length&&!view.regions.length&&!pdfSession.notes.some(note=>note.page===view.number&&note.text)){
+    for(const box of view.clipboardGeometry?.largeImages||[]){
+      const intersection=pdfIntersectionBox(box,area);
+      if(intersection)imageHighlight.append(pdfSvg("rect",intersection));
+    }
+  }
+}
+
+function pdfRichClipboard(view,ranges,cover,fallback) {
+  if(!ranges?.length&&!cover)return fallback;
+  const candidates=pdfSelectedGrids(view,ranges,cover);
+  const pictures=pdfSelectionPictures(view,cover).flatMap(({box,note})=>{
+    if(!note){
+      const image=pdfClipboardNativePicture(view,box);
+      return image?[{box,image}]:[];
+    }
+    if(note.drawing)return [officeDrawing.image(note.drawing)];
+    const size=fittedOfficeImage({width:box.width*pointsToPixels,height:box.height*pointsToPixels},600,800);
+    return [{box,image:{...note.image,...size}}];
+  });
   if(!candidates.length&&!pictures.length)return fallback;
   const primary=candidates[0];
   const cols=Math.max(1,...candidates.map(g=>g.cols),pictures.length>1?2:1);
@@ -17180,6 +17417,10 @@ async function buildWordFromPdf(session, includeEdits) {
         if (element) blocks.push({ y: box.y, element });
       }
       canvas.width = canvas.height = 1;
+    }
+    for (const note of notes.filter(note => note.drawing)) {
+      const {image}=officeDrawing.image(note.drawing);
+      blocks.push({y:note.y,element:pdfWordImageElement(image)});
     }
     for (const note of notes.filter(note => note.image)) {
       blocks.push({ y: note.y, element: await pdfWordEditedImage(note) });
@@ -18086,7 +18327,7 @@ restorePdfTabPreference();
   }, { once: true });
 })();
 </script>
-<script src="./image-editor-v140.js?v=140"></script>
-<script src="./image-room-v148.js?v=148"></script>
+<script src="./image-editor-v150.js?v=150"></script>
+<script src="./image-room-v150.js?v=150"></script>
 </body>
 </html>
