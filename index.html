@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v148-1">
+<meta name="office-lite-build" content="v149-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -572,6 +572,16 @@
   #doc-page a { color: var(--accent); }
   #doc-page img { max-width: 100%; height: auto; vertical-align: middle; }
   #grid td .sheet-picture { display: block; position: absolute; inset: 0; margin: auto; max-width: calc(100% - 6px); max-height: calc(100% - 6px); object-fit: contain; pointer-events: none; }
+  #grid td[data-office-overlay-anchor] { overflow:visible; }
+  #grid[data-office-overlay-pictures] .cell-text, #grid[data-office-overlay-pictures] td input { position:relative; z-index:3; }
+  #grid td[data-office-overlay-foreground], #doc-page td[data-office-overlay-foreground], #doc-page th[data-office-overlay-foreground] { position:relative; z-index:2; }
+  #doc-page table:has(img[data-office-image-x]) :is(td,th) { position:relative; }
+  #doc-page table:has(img[data-office-image-x]) :is(td,th) span:not(:has(img[data-office-image-x])) { position:relative; z-index:3; }
+  #grid td img[data-office-image-x], #doc-page img[data-office-image-x] {
+    position:absolute; display:block; inset:auto; margin:0; max-width:none; max-height:none;
+    width:var(--office-picture-width); height:var(--office-picture-height); left:var(--office-picture-x); top:var(--office-picture-y);
+    z-index:1; mix-blend-mode:multiply; pointer-events:none;
+  }
   #doc-page pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 12px; background: var(--surface); border-radius: 4px; }
   #doc-page code { font-family: ui-monospace, Consolas, monospace; }
   #doc-page table { border-collapse: collapse; max-width: 100%; margin-block: 12px; }
@@ -589,6 +599,8 @@
   #doc-cell-size { width: 91px; }
   #doc-page td, #doc-page th { vertical-align: middle; }
   #doc-page table[data-doc-sized] { table-layout: fixed; max-width: none; }
+  #doc-page table[data-office-pdf-layout], #doc-page table:has(img[data-office-image-x]) { max-width:100%; line-height:1.22; }
+  #doc-page table[data-office-pdf-layout] :is(td,th), #doc-page table:has(img[data-office-image-x]) :is(td,th) { padding:2px 4px; overflow-wrap:normal; }
   #doc-page[data-doc-resize-axis="column"], #doc-page[data-doc-resize-axis="column"] * { cursor: col-resize !important; }
   #doc-page[data-doc-resize-axis="row"], #doc-page[data-doc-resize-axis="row"] * { cursor: row-resize !important; }
   #doc-table-resize-guide { position: fixed; pointer-events: none; background: var(--accent); z-index: 30; }
@@ -672,7 +684,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.148</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.149</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -3179,9 +3191,34 @@ docHighlightChip.style.backgroundColor = docHighlightPicker.value;
 byId("btn-highlight").onclick = () => execCmd("hiliteColor", docHighlightPicker.value, true);
 byId("doc-clear-highlight").onclick = () => execCmd("hiliteColor", "transparent", true);
 docPage.addEventListener("input", () => saveLocal());
+function fitPdfClipboardToDocument(html) {
+  if(!html.includes("data-office-pdf-layout"))return html;
+  const template=document.createElement("template");
+  template.innerHTML=html;
+  const css=getComputedStyle(docPage);
+  const available=docPage.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-2;
+  for(const table of template.content.querySelectorAll("table[data-office-pdf-layout]")){
+    const width=parseFloat(table.style.width);
+    if(!(width>available&&available>0))continue;
+    const scale=available/width;
+    const widths=[...table.querySelectorAll(":scope > colgroup > col")].map(col=>Math.max(dimensionLimits.column.min,Math.floor(parseFloat(col.style.width)*scale)));
+    if(widths.length)setDocumentColumnWidths(table,widths);
+    for(const row of table.rows)if(parseFloat(row.style.height)>0)row.style.height=Math.round(parseFloat(row.style.height)*scale)+"px";
+    for(const span of table.querySelectorAll("span"))if(parseFloat(span.style.fontSize)>0)span.style.fontSize=Math.max(5,parseFloat(span.style.fontSize)*scale)+"pt";
+    for(const element of table.querySelectorAll("img")){
+      const original=imageFromElement(element);
+      if(!original)continue;
+      const image={...original,width:Math.max(1,Math.round(original.width*scale)),height:Math.max(1,Math.round(original.height*scale))};
+      if(original.overlay)image.overlay={x:Math.round(original.overlay.x*scale),y:Math.round(original.overlay.y*scale)};
+      element.replaceWith(makeOfficeImage(image));
+    }
+  }
+  return template.innerHTML;
+}
+
 function pasteDocument(html, text) {
   resetDocumentTableSelection();
-  let cleaned = html ? sanitizeDocument(html) : "";
+  let cleaned = html ? sanitizeDocument(fitPdfClipboardToDocument(html)) : "";
   if (!cleaned && text?.includes("\t")) {
     try {
       const copied = readDocumentTableClipboard("", text);
@@ -4596,11 +4633,15 @@ function rotatedCellText(td, text, rotation) {
 
 function refreshGrid() {
   const cache = new Map();
+  const hasOverlayPictures = Object.values(sheetStyles).some(style=>style.image?.overlay);
+  grid.toggleAttribute("data-office-overlay-pictures",hasOverlayPictures);
   for (const td of grid.querySelectorAll("td")) {
     const id = td.dataset.id;
     const style = sheetStyles[id] || {};
     const value = getCellValue(id, cache);
     td.className = style.border || "";
+    td.toggleAttribute("data-office-overlay-anchor", Boolean(style.image?.overlay));
+    td.toggleAttribute("data-office-overlay-foreground", Boolean(hasOverlayPictures && style.bg && style.bg.toLowerCase() !== "#ffffff" && !style.image?.overlay));
     td.classList.toggle("wrap-cell", !style.rotation && !!style.wrap);
     td.classList.toggle("fit-cell", !style.rotation && !!style.fit && !style.wrap);
     td.style.backgroundColor = style.bg || "";
@@ -4626,8 +4667,8 @@ function refreshGrid() {
         content.className = "sheet-link";
         if (content.parentElement !== td) td.replaceChildren(content);
       } else if (td.querySelector(".sheet-link")) td.replaceChildren();
-      if (style.image) {
-        const existing = content.querySelector(".sheet-picture");
+      if (style.image && !style.image.overlay) {
+        const existing = content.querySelector(".sheet-picture:not([data-office-image-x])");
         if (!existing || existing.getAttribute("src") !== style.image.src || existing.alt !== style.image.alt ||
             existing.width !== style.image.width || existing.height !== style.image.height) {
           const image = makeOfficeImage(style.image);
@@ -4636,12 +4677,23 @@ function refreshGrid() {
         }
       } else {
         if (text && style.rotation) content.replaceChildren(rotatedCellText(td, text, style.rotation));
-        else if (style.wrap || style.fit) {
+        else if (style.wrap || style.fit || (hasOverlayPictures && text)) {
           const span = content.querySelector(".cell-text:not(.cell-rotation)") || document.createElement("span");
           span.className = "cell-text";
           span.textContent = text;
           if (span.parentElement !== content) content.replaceChildren(span);
         } else content.textContent = text;
+        const existing=content.querySelector(".sheet-picture");
+        const image=style.image;
+        if(image?.overlay){
+          if(!existing || existing.getAttribute("src")!==image.src || existing.width!==image.width || existing.height!==image.height ||
+              Number(existing.dataset.officeImageX)!==image.overlay.x || Number(existing.dataset.officeImageY)!==image.overlay.y){
+            existing?.remove();
+            const picture=makeOfficeImage(image);
+            picture.className="sheet-picture";
+            content.append(picture);
+          }
+        } else existing?.remove();
       }
       td.title = style.link ? "" :
         style.image ? [style.image.alt, text].filter(Boolean).join(" · ") : text;
@@ -7871,6 +7923,7 @@ function preserveDocumentTableFormat(source, clean) {
     if (width) clean.style.width = width + "px";
     if (source.span > 1) clean.span = Math.min(source.span, MAX_COLS);
   } else if (source.tagName === "TABLE") {
+    if (source.dataset.officePdfLayout === "true") clean.dataset.officePdfLayout = "true";
     if (source.hasAttribute("data-doc-sized") && /^\d{1,6}px$/.test(source.style.width)) {
       clean.setAttribute("data-doc-sized", "");
       clean.style.width = source.style.width;
@@ -8147,6 +8200,13 @@ function clearDocumentTextLayout(root) {
 
 function updateDocumentTableTextLayout() {
   if (currentMode !== "word") return;
+  for(const cell of docPage.querySelectorAll("[data-office-overlay-foreground]")) cell.removeAttribute("data-office-overlay-foreground");
+  for(const table of docPage.querySelectorAll("table:has(img[data-office-image-x])")) {
+    for(const cell of table.querySelectorAll("td,th")) {
+      const fill=clipboardColor(cell.style.backgroundColor);
+      cell.toggleAttribute("data-office-overlay-foreground",Boolean(fill&&fill!=="#ffffff"&&!cell.querySelector("img[data-office-image-x]")));
+    }
+  }
   const cells = Array.from(docPage.querySelectorAll("[data-doc-fit], [data-doc-rotation]"));
   clearDocumentTextLayout(docPage);
   const measurements = cells.map(cell => {
@@ -11160,7 +11220,7 @@ async function readXlsxSheet(part, worksheetPath, definition, strings, formats, 
   }
   for (const { row, column, picture } of await readSpreadsheetPictures(part, worksheetPath, worksheet)) {
     const id = colToName(column) + row;
-    (model.sheetStyles[id] ??= {}).image = picture;
+    model.sheetStyles[id] = { ...model.sheetStyles[id], image: picture };
     include(row, column);
   }
   return readSheetState(model);
@@ -11756,7 +11816,7 @@ async function readWordDocument(file) {
           else if (item.localName === "noBreakHyphen") span.append("\u2011");
           else if (item.localName === "drawing") {
             const image = importedPictureAt(item, firstDrawingElement(item, "extent"), pictures);
-            if (image) span.append(makeOfficeImage(fittedOfficeImage(image, 520, 420)));
+            if (image) span.append(makeOfficeImage(image.overlay ? image : fittedOfficeImage(image, 520, 420)));
           }
         }
         if (span.childNodes.length) {
@@ -12140,14 +12200,19 @@ function validatedOfficeImage(image) {
       !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(image.src) ||
       (image.src.length - image.src.indexOf(",") - 1) % 4 ||
       ![image.width, image.height].every(size => Number.isInteger(size) && size >= 1 && size <= 1200)) return null;
-  return { src: image.src, width: image.width, height: image.height, alt: String(image.alt || "Picture").slice(0, 200) };
+  const overlay = image.overlay;
+  const positioned = overlay && [overlay.x,overlay.y].every(v=>Number.isFinite(v)&&Math.abs(v)<=10000);
+  return { src: image.src, width: image.width, height: image.height, alt: String(image.alt || "Picture").slice(0, 200),
+    ...(positioned && {overlay:{x:Math.round(overlay.x),y:Math.round(overlay.y)}}) };
 }
 
 function imageFromElement(element) {
   if (!element) return null;
   return validatedOfficeImage({
     src: element.getAttribute("src"), alt: element.getAttribute("alt"),
-    width: Number(element.getAttribute("width")), height: Number(element.getAttribute("height"))
+    width: Number(element.getAttribute("width")), height: Number(element.getAttribute("height")),
+    overlay: element.hasAttribute("data-office-image-x") && element.hasAttribute("data-office-image-y")
+      ? {x:Number(element.dataset.officeImageX),y:Number(element.dataset.officeImageY)} : undefined
   });
 }
 
@@ -12158,6 +12223,14 @@ function makeOfficeImage(image) {
   element.width = image.width;
   element.height = image.height;
   element.draggable = false;
+  if(image.overlay){
+    element.dataset.officeImageX=image.overlay.x;
+    element.dataset.officeImageY=image.overlay.y;
+    element.style.setProperty("--office-picture-x",image.overlay.x+"px");
+    element.style.setProperty("--office-picture-y",image.overlay.y+"px");
+    element.style.setProperty("--office-picture-width",image.width+"px");
+    element.style.setProperty("--office-picture-height",image.height+"px");
+  }
   return element;
 }
 
@@ -12327,6 +12400,7 @@ byId("btn-insert-image").onclick = () => {
 };
 
 function fitSpreadsheetPicture(id, image) {
+  if(image.overlay)return image;
   const { r, c } = parseId(id);
   const merge = mergedRanges[id];
   let width = 0, height = 0;
@@ -12410,7 +12484,8 @@ function officePictureParts(folder, prefix = "") {
 
 function drawingPicture(image, number, link, prefix) {
   const size = 'cx="' + image.width * pixelsToEmu + '" cy="' + image.height * pixelsToEmu + '"';
-  const metadata = 'id="' + number + '" name="Picture ' + number + '" descr="' + xml(image.alt) + '"';
+  const name = image.overlay ? "OfficeLite overlay " + image.overlay.x + " " + image.overlay.y + " Picture " + number : "Picture " + number;
+  const metadata = 'id="' + number + '" name="' + name + '" descr="' + xml(image.alt) + '"';
   return '<' + prefix + ':pic><' + prefix + ':nvPicPr><' + prefix + ':cNvPr ' + metadata + '/><' + prefix
     + ':cNvPicPr><a:picLocks noChangeAspect="1"/></' + prefix + ':cNvPicPr></' + prefix + ':nvPicPr><' + prefix
     + ':blipFill><a:blip r:embed="' + link + '"/><a:stretch><a:fillRect/></a:stretch></' + prefix + ':blipFill><' + prefix
@@ -12434,9 +12509,9 @@ function spreadsheetPictureParts(model, number, coveredCells) {
     for (let index = r; index <= (merge?.r2 ?? r); index++) {
       spanHeight += model.rowHeights[index] ?? model.details?.defaultRowHeight ?? dimensionLimits.row.initial;
     }
-    const shown = fittedOfficeImage(image, Math.max(1, spanWidth - 6), Math.max(1, spanHeight - 6));
-    const offsetX = Math.round((spanWidth - shown.width) * pixelsToEmu / 2);
-    const offsetY = Math.round((spanHeight - shown.height) * pixelsToEmu / 2);
+    const shown = image.overlay ? image : fittedOfficeImage(image, Math.max(1, spanWidth - 6), Math.max(1, spanHeight - 6));
+    const offsetX = Math.round((image.overlay ? image.overlay.x : (spanWidth - shown.width) / 2) * pixelsToEmu);
+    const offsetY = Math.round((image.overlay ? image.overlay.y : (spanHeight - shown.height) / 2) * pixelsToEmu);
     anchors.push('<xdr:oneCellAnchor><xdr:from><xdr:col>' + c + '</xdr:col><xdr:colOff>' + offsetX
       + '</xdr:colOff><xdr:row>' + (r - 1) + '</xdr:row><xdr:rowOff>' + offsetY + '</xdr:rowOff></xdr:from>'
       + '<xdr:ext cx="' + shown.width * pixelsToEmu + '" cy="' + shown.height * pixelsToEmu + '"/>'
@@ -12458,6 +12533,10 @@ function spreadsheetPictureParts(model, number, coveredCells) {
 }
 
 function wordInlinePicture(image, number, link) {
+  if(image.overlay){
+    const extent='cx="'+image.width*pixelsToEmu+'" cy="'+image.height*pixelsToEmu+'"';
+    return '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>'+image.overlay.x*pixelsToEmu+'</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>'+image.overlay.y*pixelsToEmu+'</wp:posOffset></wp:positionV><wp:extent '+extent+'/><wp:wrapNone/><wp:docPr id="'+number+'" name="Picture '+number+'" descr="'+xml(image.alt)+'"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="'+PICTURE_NS+'">'+drawingPicture(image,number,link,"pic")+'</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>';
+  }
   return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="' + image.width * pixelsToEmu
     + '" cy="' + image.height * pixelsToEmu + '"/><wp:docPr id="' + number + '" name="Picture ' + number
     + '" descr="' + xml(image.alt) + '"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>'
@@ -12515,7 +12594,8 @@ function importedPictureAt(node, extent, images) {
   const height = Math.round(Number(extent?.getAttribute("cy")) / pixelsToEmu);
   const alt = metadata?.getAttribute("descr") || metadata?.getAttribute("name") || "Picture";
   const picture = width > 0 && height > 0 ? fittedOfficeImage({ ...source, width, height }, 1200, 1200) : source;
-  return validatedOfficeImage({ ...picture, alt });
+  const overlay = /^OfficeLite overlay (-?\d+) (-?\d+) Picture /.exec(metadata?.getAttribute("name") || "");
+  return validatedOfficeImage({ ...picture, alt, ...(overlay && {overlay:{x:Number(overlay[1]),y:Number(overlay[2])}}) });
 }
 
 async function readSpreadsheetPictures(part, worksheetPath, worksheet) {
@@ -13372,6 +13452,7 @@ async function renderPdfPage(view) {
       void page.getTextContent().then(content => {
         if (generation !== pdfViewGeneration) return;
         view.regions = pdfPageTextRegions(viewport, content, page);
+        applyPdfPaintedTextColors(view.regions,view.clipboardGeometry?.paintedText);
         if (view.rendered) displayPdfNotes(view);
         if (view.number === pdfSession.page && !pdfPendingNote && !pdfSelectedNote && !pdfSelectedSource) {
           pdfMessage.textContent = pdfHelpText();
@@ -14551,7 +14632,7 @@ function selectPdfText(view, region, note = null) {
   pdfSelectedSource = note?.source || null;
   if (region && !pdfSelectedSource) {
     const appearance = samplePdfText(region, view);
-    pdfSelectedSource = { ...region, ...appearance, availableWidth: pdfReplacementWidth(region, view, appearance.background) };
+    pdfSelectedSource = { ...region, ...appearance, color:region.color||appearance.color, availableWidth: pdfReplacementWidth(region, view, appearance.background) };
   }
   setPdfTextStyle(note || pdfSelectedSource);
   refreshPdfControls();
@@ -16653,7 +16734,8 @@ function pdfWordImageRegions(viewport, operators, ops) {
 // Images are decoded from the page's already rendered image objects.
 function pdfClipboardGeometry(page, viewport, operators, ops) {
   let state = {matrix:new DOMMatrix(viewport.transform), width:1, stroke:"#000000", fill:"#000000"};
-  const stack=[], lines=[], fills=[];
+  const stack=[], lines=[], fills=[], paintedText=[];
+  let textPosition=null;
   const stroked = new Set([ops.stroke,ops.closeStroke,ops.fillStroke,ops.eoFillStroke,ops.closeFillStroke,ops.closeEOFillStroke]);
   const filled = new Set([ops.fill,ops.eoFill,ops.fillStroke,ops.eoFillStroke,ops.closeFillStroke,ops.closeEOFillStroke]);
   const line = (a,b,style) => {
@@ -16670,7 +16752,17 @@ function pdfClipboardGeometry(page, viewport, operators, ops) {
     else if (operator===ops.setLineWidth) state.width=args[0];
     else if (operator===ops.setStrokeRGBColor) state.stroke=args[0];
     else if (operator===ops.setFillRGBColor) state.fill=args[0];
-    else if (operator===ops.constructPath && args?.[1] && (stroked.has(args[0])||filled.has(args[0]))) {
+    else if (operator===ops.setTextRenderingMode) state.textMode=args[0];
+    else if (operator===ops.beginText) textPosition=null;
+    else if (operator===ops.setTextMatrix) {
+      const matrix=args[0]?.length===6?args[0]:args;
+      if(Number.isFinite(matrix[4])&&Number.isFinite(matrix[5]))textPosition=state.matrix.transformPoint({x:matrix[4],y:matrix[5]});
+    } else if (operator===ops.showText) {
+      const text=(args[0]||[]).map(glyph=>typeof glyph==="object"?glyph?.unicode||"":"").join("");
+      const color=state.textMode===1||state.textMode===5?state.stroke:state.fill;
+      if(text&&colorPattern.test(color)&&state.textMode!==3&&state.textMode!==7)paintedText.push({text,color,position:textPosition});
+      textPosition=null;
+    } else if (operator===ops.constructPath && args?.[1] && (stroked.has(args[0])||filled.has(args[0]))) {
       for (const path of args[1]) {
         if (!path || !path.length) continue;
         const points=[], edges=[];
@@ -16702,7 +16794,37 @@ function pdfClipboardGeometry(page, viewport, operators, ops) {
     try {object=box.inlineImage|| (box.imageId && page.objs.get(box.imageId));} catch { /* Use rendered canvas crop if needed. */ }
     return {...box,object};
   });
-  return {lines,fills,images};
+  return {lines,fills,images,paintedText};
+}
+
+function applyPdfPaintedTextColors(regions, paintedText) {
+  const normalize = text => text.normalize("NFKC").replace(/\s|\u00ad/g,"");
+  const chunks=[];
+  let stream="";
+  for(const item of paintedText||[]){
+    const text=normalize(item.text);
+    if(!text)continue;
+    const start=stream.length;
+    stream+=text;
+    chunks.push({...item,text,start,end:stream.length});
+  }
+  let cursor=0;
+  for(const region of regions){
+    const text=normalize(region.text);
+    if(!text)continue;
+    const positioned=chunks.find(item=>item.text===text&&item.position&&Math.abs(item.position.x-region.x)<2&&Math.abs(item.position.y-region.baseline)<2);
+    if(positioned){
+      region.color=positioned.color;
+      cursor=Math.max(cursor,positioned.end);
+      continue;
+    }
+    const at=stream.indexOf(text,cursor);
+    if(at<0||at-cursor>256)continue;
+    const end=at+text.length;
+    const colors=new Set(chunks.filter(item=>item.start<end&&item.end>at).map(item=>item.color));
+    if(colors.size===1)region.color=colors.values().next().value;
+    cursor=end;
+  }
 }
 
 function pdfClipboardGridLines(view) {
@@ -16816,7 +16938,7 @@ function pdfClipboardCellText(cell,runs,view) {
   return ordered;
 }
 
-function pdfClipboardTable(grid,ranges,view) {
+function pdfClipboardTable(grid,ranges,view,overlays=[]) {
   const table=document.createElement("table");
   table.style.borderCollapse="collapse";
   const body=table.createTBody();
@@ -16839,6 +16961,10 @@ function pdfClipboardTable(grid,ranges,view) {
       }
       const assigned=ranges.filter(({item})=>pdfClipboardContains({x,y,width:right-x,height:bottom-y},item.box.x+item.box.width/2,item.box.y+item.box.height/2));
       const ordered=pdfClipboardCellText(td,assigned,view);
+      const picture=overlays.find(item=>item.cell===c);
+      if(picture){
+        td.append(makeOfficeImage({...picture.image,overlay:{x:Math.round((picture.box.x-x)*pointsToPixels),y:Math.round((picture.box.y-y)*pointsToPixels)}}));
+      }
       if(ordered.length){
         const minX=Math.min(...ordered.map(r=>r.item.box.x)),maxX=Math.max(...ordered.map(r=>r.item.box.x+r.item.box.width));
         const leftGap=minX-x,rightGap=right-maxX;
@@ -16899,17 +17025,32 @@ function pdfRichClipboard(view,ranges,cover,fallback) {
   table.dataset.pdfWidths=JSON.stringify(columnWidths);
   const body=table.createTBody();
   const blocks=[];
+  const anchored=new Map(candidates.map(grid=>[grid,[]]));
+  const floating=new Set();
+  for(const picture of pictures){
+    const grid=candidates.find(candidate=>pdfClipboardIntersects(candidate,picture.box));
+    if(!grid)continue;
+    const used=anchored.get(grid);
+    const cellBounds=c=>({x:grid.xs[c.c1],y:grid.ys[c.r1],width:grid.xs[c.c2+1]-grid.xs[c.c1],height:grid.ys[c.r2+1]-grid.ys[c.r1]});
+    const remaining=grid.cells.filter(c=>!used.some(p=>p.cell===c));
+    const cell=remaining.find(c=>pdfClipboardContains(cellBounds(c),picture.box.x,picture.box.y))||remaining.sort((a,b)=>{
+      const x=cellBounds(a),y=cellBounds(b);
+      return Math.hypot(x.x-picture.box.x,x.y-picture.box.y)-Math.hypot(y.x-picture.box.x,y.y-picture.box.y);
+    })[0];
+    if(cell){used.push({...picture,cell});floating.add(picture);}
+  }
   for(const grid of candidates){
-    const table=pdfClipboardTable(grid,ranges,view);
+    const table=pdfClipboardTable(grid,ranges,view,anchored.get(grid));
     blocks.push({y:grid.y,table,cols:grid.cols});
   }
   const outside=ranges.filter(({item})=>!candidates.some(grid=>pdfClipboardContains(grid,item.box.x+item.box.width/2,item.box.y+item.box.height/2)));
   for(const range of outside)blocks.push({y:range.item.box.y,range});
   for(const picture of pictures){
+    if(floating.has(picture))continue;
     let block=blocks.find(b=>b.pictures&&Math.abs(b.y-picture.box.y)<Math.min(picture.box.height,b.pictures[0].box.height)*.5&&b.pictures.length<cols);
     if(!block){
       block={y:picture.box.y,pictures:[]};
-      // Keep pictures which overlap a table immediately after that table.
+      // Retain any unanchored picture immediately after the table.
       for(const grid of candidates)if(pdfClipboardIntersects(grid,picture.box))block.y=Math.max(block.y,grid.y+grid.height+.1);
       blocks.push(block);
     }
@@ -16933,6 +17074,10 @@ function pdfRichClipboard(view,ranges,cover,fallback) {
         td.style.textAlign="center";td.append(makeOfficeImage(pic.image));
       }
     }
+  }
+  if(primary){
+    const widths=Array.from({length:cols},(_,i)=>Math.round(columnWidths[i]||dimensionLimits.column.initial));
+    setDocumentColumnWidths(table,widths);
   }
   const html=table.outerHTML;
   return html.length<=MAX_WORKSPACE_SIZE ? {text:fallback.text,html,rich:true} : fallback;
