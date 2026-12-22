@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v150-1">
+<meta name="office-lite-build" content="v151-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -107,9 +107,14 @@
   #image-editor { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: auto; }
   .office-drawing-toolbar label { display:inline-flex;align-items:center;gap:5px;white-space:nowrap; }
   .office-drawing-toolbar input[type=number] { width:65px; }
-  .office-drawing-toolbar[hidden] { display:none; }
+  .office-drawing-toolbar[hidden], .office-drawing-toolbar label[hidden] { display:none; }
   #office-drawing-page[data-selected]::after { content:"";position:absolute;inset:0;background:#80808022;outline:2px dashed #14699a;pointer-events:none; }
   #pdf-drawing[aria-pressed="true"], #image-drawing[aria-pressed="true"] { background:var(--tool-background,var(--canvas));border-color:var(--accent); }
+  .office-drawing-frame { overflow:visible; }
+  .office-placed-drawing-frame { position:fixed;inset:0;width:100%;height:100%;z-index:24;pointer-events:none; }
+  .office-placed-drawing-frame [data-drawing-handle] { pointer-events:auto;cursor:crosshair; }
+  .office-placed-drawing-frame [data-drawing-handle="rotate"] { cursor:grab; }
+  @media print { .office-placed-drawing-frame { display:none; } }
   .office-drawing-preview { position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:9; }
   [data-drawing] .pdf-page, [data-drawing] .pdf-page button, [data-drawing] .image-preview-frame, [data-drawing] #image-room-canvas { cursor:crosshair !important;touch-action:none; }
   .image-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--paper); }
@@ -585,6 +590,7 @@
   #doc-page h6 { font-size: 12pt; }
   #doc-page a { color: var(--accent); }
   #doc-page img { max-width: 100%; height: auto; vertical-align: middle; }
+  #grid td .sheet-picture[alt="Drawing"], #doc-page img[alt="Drawing"] { pointer-events:auto;cursor:pointer; }
   #grid td .sheet-picture { display: block; position: absolute; inset: 0; margin: auto; max-width: calc(100% - 6px); max-height: calc(100% - 6px); object-fit: contain; pointer-events: none; }
   #grid td[data-office-overlay-anchor] { overflow:visible; }
   #grid[data-office-overlay-pictures] .cell-text, #grid[data-office-overlay-pictures] td input { position:relative; z-index:3; }
@@ -698,7 +704,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.150</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.151</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -2158,7 +2164,7 @@ if(__exports != exports)module.exports = exports;return module.exports}));
 <script src="./office-autosave-v133.js"></script>
 <script src="./office-print-v132.js"></script>
 <script src="./office-linked-workbooks-v133.js"></script>
-<script src="./office-drawing-v150.js"></script>
+<script src="./office-drawing-v151.js"></script>
 <script>
 const DEFAULT_ROWS = 30;
 const DEFAULT_COLS = 14;
@@ -12448,14 +12454,14 @@ byId("btn-insert-image").onclick = () => {
   insertImageInput.click();
 };
 
-function fitSpreadsheetPicture(id, image) {
+function fitSpreadsheetPicture(id, image, maxWidth=245, maxHeight=165) {
   if(image.overlay)return image;
   const { r, c } = parseId(id);
   const merge = mergedRanges[id];
   let width = 0, height = 0;
   for (let index = c; index <= (merge?.c2 ?? c); index++) width += sheetDimension("column", index);
   for (let index = r; index <= (merge?.r2 ?? r); index++) height += sheetDimension("row", index);
-  const picture = fittedOfficeImage(image, 245, 165);
+  const picture = fittedOfficeImage(image, maxWidth, maxHeight);
   if (picture.width + 8 > width) columnWidths[c] = clampDimension("column", sheetDimension("column", c) + picture.width + 8 - width);
   if (picture.height + 8 > height) rowHeights[r] = clampDimension("row", sheetDimension("row", r) + picture.height + 8 - height);
   return picture;
@@ -12501,25 +12507,55 @@ insertImageInput.onchange = async () => {
   }
 };
 
+const placedDrawings=officeDrawing.placedPictures({
+  target:node=>node?.closest?.('#grid td img[alt="Drawing"],#doc-page img[alt="Drawing"]'),
+  enabled:node=>!fileActionBusy&&!document.body.hasAttribute("data-pdf-tab")&&!document.body.hasAttribute("data-image-tab")&&
+    (currentMode==="excel"?Boolean(node.closest("#grid")&&!sheetDetails.protected):Boolean(node.closest("#doc-page"))),
+  status:message=>setStatus(message),
+  commit:async(node,original,frame)=>{
+    const cell=node.closest("#grid td[data-id]"),id=cell?.dataset.id;
+    const workbookId=id?openWorkbooks?.id():null;
+    const source=node.getAttribute("src"),parent=node.parentElement;
+    const previous=id?sheetStyles[id]?.image:null;
+    const image=await loadOfficeRaster(await officeDrawing.rasterTransformedPicture(node,original,frame),"Drawing");
+    if(!node.isConnected||node.getAttribute("src")!==source)return null;
+    if(id){
+      if(currentMode!=="excel"||sheetDetails.protected||workbookId!==openWorkbooks?.id()||sheetStyles[id]?.image!==previous)return null;
+      sheetStyles[id].image=fitSpreadsheetPicture(id,image,1200,dimensionLimits.row.max-8);
+      applyGridDimensions();updateFormatting("Drawing resized or rotated.");
+      return document.querySelector('#grid td[data-id="'+id+'"] img[alt="Drawing"]');
+    }
+    if(currentMode!=="word"||!docPage.contains(node))return null;
+    const range=document.createRange();range.selectNode(node);
+    focusEditTarget({mode:"word",range});
+    if(document.execCommand("insertHTML",false,makeOfficeImage(image).outerHTML)){
+      finishDocumentFormatting();setStatus("Drawing resized or rotated.");
+      return Array.from((parent.isConnected?parent:docPage).querySelectorAll('img[alt="Drawing"]')).find(element=>element.getAttribute("src")===image.src);
+    }
+    return null;
+  }
+});
 // The same drawing toolbar provides a transparent drawing surface for
 // sheets and documents. Insert through their existing picture pipeline.
 (() => {
   const dialog=byId("office-drawing-dialog"),canvas=byId("office-drawing-canvas"),page=byId("office-drawing-page");
   const ctx=canvas.getContext("2d"),status=byId("office-drawing-status");
   const undo=byId("office-drawing-undo"),redo=byId("office-drawing-redo"),insert=byId("office-drawing-insert");
-  let target,drawings=[],pictures=[],history=[],future=[];
+  let target,drawings=[],pictures=[],history=[],future=[],drawingPreview;
   const tools=officeDrawing.toolbar(byId("office-drawing-toggle"),byId("office-drawing-dialog-controls"),()=>{});
   function display(){
     ctx.clearRect(0,0,canvas.width,canvas.height);
     for(const picture of pictures)ctx.drawImage(picture,0,0,canvas.width,canvas.height);
-    for(const drawing of drawings)officeDrawing.paint(ctx,drawing);
+    for(const drawing of drawings)officeDrawing.paint(ctx,drawingPreview?.item===drawing?drawingPreview.replacement:drawing);
     undo.disabled=!history.length;redo.disabled=!future.length;insert.disabled=!pictures.length&&!drawings.length;
   }
-  function change(next,images=pictures){history.push({drawings,pictures});future=[];drawings=next;pictures=images;display();}
-  function step(from,to){const state=from.pop();if(!state)return;to.push({drawings,pictures});({drawings,pictures}=state);display();}
+  function change(next,images=pictures){history.push({drawings,pictures});future=[];drawings=next;pictures=images;display();binding.refresh();}
+  function step(from,to){const state=from.pop();if(!state)return;to.push({drawings,pictures});({drawings,pictures}=state);display();binding.refresh();}
   const binding=officeDrawing.bind(canvas,page,tools,{
     enabled:()=>dialog.open,size:()=>canvas,items:()=>drawings,drawing:item=>item,
     add:d=>change([...drawings,d]),erase:items=>change(drawings.filter(d=>!items.has(d))),
+    replace:(item,replacement)=>change(drawings.map(d=>d===item?replacement:d)),
+    preview:(item,replacement)=>{drawingPreview=item?{item,replacement}:null;display();return true;},
     copyLasso:points=>officeDrawing.clippedImage(canvas,points),status:message=>status.textContent=message
   });
   undo.onclick=()=>step(history,future);redo.onclick=()=>step(future,history);
@@ -12553,8 +12589,17 @@ insertImageInput.onchange = async () => {
       const image=await loadOfficeRaster(blob,"Drawing");
       dialog.close();
       if(!pasteTargetIsCurrent(target))return;
-      if(target.mode==="excel")insertSpreadsheetImage(target.cell,image);
-      else {focusEditTarget(target);if(document.execCommand("insertHTML",false,makeOfficeImage(fittedOfficeImage(image,520,420)).outerHTML)){finishDocumentFormatting();setStatus("Drawing added to the document.");}}
+      if(target.mode==="excel"){
+        insertSpreadsheetImage(target.cell,image);
+        placedDrawings.select(document.querySelector('#grid td[data-id="'+target.cell+'"] img[alt="Drawing"]'));
+      }else{
+        focusEditTarget(target);
+        if(document.execCommand("insertHTML",false,makeOfficeImage(fittedOfficeImage(image,520,420)).outerHTML)){
+          finishDocumentFormatting();setStatus("Drawing added to the document.");
+          const inserted=Array.from(docPage.querySelectorAll('img[alt="Drawing"]')).findLast(node=>node.getAttribute("src")===image.src);
+          placedDrawings.select(inserted);
+        }
+      }
     }catch(error){status.textContent=error.message;insert.disabled=false;}
   };
 })();
@@ -13303,6 +13348,8 @@ function displayPdfNotes(view = null) {
   view.imageItems.clear();
   view.linkLabels.clear();
   view.selectionItems.clear();
+  view.drawingItems.clear();
+  view.drawingBinding?.refresh();
   displayPdfArea(view);
   displayPdfImageFrame(view);
   const editing = pdfEditing && !pdfOriginal && pdfSession.canAnnotate;
@@ -13311,7 +13358,7 @@ function displayPdfNotes(view = null) {
   const notes = pdfSession.notes.filter(note => note.page === view.number);
   const replacements = new Map();
   for (const note of notes) {
-    if (note.drawing) { ink.append(officeDrawing.pathElement(note.drawing)); continue; }
+    if (note.drawing) { const path=officeDrawing.pathElement(note.drawing);ink.append(path);view.drawingItems.set(note,path);continue; }
     const { source } = note;
     if (source) {
       if (source.index != null) replacements.set(source.index, note);
@@ -13433,6 +13480,7 @@ function sizePdfPageForZoom(view) {
   const zoom = pdfSession.zoom;
   const width = zoom === "fit" ? Math.min(view.width * 1.25, 980) : view.width * 4 / 3 * Number(zoom);
   view.element.style.setProperty("--pdf-width", width + "px");
+  view.drawingBinding?.refresh();
   return width;
 }
 
@@ -13631,7 +13679,7 @@ async function preparePdfViews() {
         tableHighlight: element.querySelector(".pdf-table-highlight"),
         rangeHighlight: element.querySelector(".pdf-range-highlight"),
         selection: element.querySelector(".pdf-selection"), imageFrame: element.querySelector(".pdf-image-frame"),
-        imageItems: new Map(), linkLabels: new Map(), selectionItems: new Map(), regions: [],
+        imageItems: new Map(), drawingItems:new Map(), linkLabels: new Map(), selectionItems: new Map(), regions: [],
       };
       view.drawingBinding = officeDrawing.bind(element,element,pdfDrawing,{
         enabled:()=>pdfEditing&&!pdfOriginal&&!pdfBusy&&view.rendered,
@@ -13641,6 +13689,13 @@ async function preparePdfViews() {
         status:message=>pdfMessage.textContent=message,
         copyLasso:async points=>{if(!pdfSession.canCopy)throw new Error("This PDF does not allow copying.");const box=officeDrawing.selectionBounds(points);const bitmap=await createImageBitmap(await copyPdfArea(view,box,true));try{return await officeDrawing.clippedImage(bitmap,points,box);}finally{bitmap.close();}},
         add:drawing=>changePdfNotes([...pdfSession.notes,{page:view.number,drawing,text:"",...officeDrawing.bounds(drawing)}],"Drawing added. Undo or continue drawing.",view.number),
+        replace:(item,drawing)=>changePdfNotes(pdfSession.notes.map(note=>note===item?{...note,drawing,...officeDrawing.bounds(drawing)}:note),"Drawing position updated.",view.number),
+        preview:(item,drawing)=>{
+          if(view.previewDrawingNote){const previous=view.drawingItems.get(view.previewDrawingNote);previous?.setAttribute("d",officeDrawing.pathData(view.previewDrawingNote.drawing));}
+          view.previewDrawingNote=item;
+          if(item)view.drawingItems.get(item)?.setAttribute("d",officeDrawing.pathData(drawing));
+          return true;
+        },
         erase:items=>changePdfNotes(pdfSession.notes.filter(note=>!items.has(note)),"Drawing erased.",view.number)
       });
       setPdfPageSize(view, viewport);
@@ -18327,7 +18382,7 @@ restorePdfTabPreference();
   }, { once: true });
 })();
 </script>
-<script src="./image-editor-v150.js?v=150"></script>
-<script src="./image-room-v150.js?v=150"></script>
+<script src="./image-editor-v151.js?v=151"></script>
+<script src="./image-room-v151.js?v=151"></script>
 </body>
 </html>
