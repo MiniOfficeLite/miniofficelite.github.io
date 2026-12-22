@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v151-1">
+<meta name="office-lite-build" content="v152-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -704,7 +704,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.151</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.152</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -796,6 +796,7 @@
   <button id="sheet-drawing-tools" type="button" aria-haspopup="dialog">Drawing Tools ▾</button>
   <button id="sheet-manual-select" type="button" aria-pressed="false" title="Drag across cells without opening the cell editor">Manual Select</button>
   <button id="sheet-select-all" type="button" title="Select all cells in the current sheet">Select All</button>
+  <button id="sheet-clear-all" type="button" title="Clear all contents and formatting in the current sheet">Clear All</button>
   <select id="sheet-select-scope" aria-label="Select">
     <option value="" selected disabled hidden>Select</option>
     <option value="row">Select rows</option>
@@ -908,6 +909,7 @@
   <button id="doc-drawing-tools" type="button" aria-haspopup="dialog">Drawing Tools ▾</button>
   <button id="doc-manual-select" type="button" aria-pressed="false" title="Drag across a rectangular range of table cells">Manual Select</button>
   <button id="doc-select-all" type="button" title="Select the entire document">Select All</button>
+  <button id="doc-clear-all" type="button" title="Clear the open document">Clear All</button>
   <select id="doc-select-scope" aria-label="Select">
     <option value="" selected disabled hidden>Select</option>
     <option value="row">Select rows</option>
@@ -1314,6 +1316,7 @@
     <button id="pdf-paste" type="button" title="Paste from the clipboard (Ctrl+V)">Paste</button>
     <button id="pdf-manual-select" type="button" aria-pressed="false" title="Drag to select an area on the PDF">Manual Select</button>
     <button id="pdf-select-all" type="button" title="Select the entire visible PDF page">Select All</button>
+    <button id="pdf-clear-all" type="button" title="Clear the current PDF page, keeping the page itself">Clear All</button>
     <button id="pdf-drawing" type="button" aria-pressed="false">Drawing Tools</button>
     <button id="pdf-insert-image" type="button">Add Image…</button>
     <button id="pdf-link-tool" type="button" aria-haspopup="dialog">Add Link…</button>
@@ -1340,7 +1343,6 @@
 <section id="image-editor" role="tabpanel" aria-labelledby="btn-mode-image" hidden>
   <div class="image-tools" aria-label="Image file controls">
     <button id="image-open" type="button" title="Open one image or arrange several in Image Room">Open Images…</button>
-    <button id="image-clear-screen" type="button" title="Clear the current image and start fresh" disabled>Clear Screen</button>
     <button id="image-room-open" type="button" aria-haspopup="dialog" aria-controls="image-room"
       title="Arrange and print images on a blank page">Image Room</button>
     <button id="image-camera-open" type="button" aria-haspopup="dialog" aria-controls="image-camera-dialog" title="Take a photo with your device camera">Take Photo…</button>
@@ -1348,6 +1350,7 @@
     <button id="image-crop" type="button" aria-controls="image-crop-options" aria-expanded="false" disabled title="Select the area to crop">Crop</button>
     <button id="image-manual-select" type="button" aria-pressed="false" aria-controls="image-crop-options" disabled title="Drag to select part of the image">Manual Select</button>
     <button id="image-select-all" type="button" disabled title="Select the complete image">Select All</button>
+    <button id="image-clear-screen" type="button" title="Clear the current image and start fresh" disabled>Clear All</button>
     <button id="image-dotted-slicer" type="button" aria-haspopup="dialog" aria-controls="image-room"
       title="Open Image Room and outline an area to copy">Dotted Slicer</button>
     <button id="image-rectangle-select" type="button" aria-haspopup="dialog" aria-controls="image-room"
@@ -1542,6 +1545,7 @@
     <button id="office-drawing-undo" type="button" disabled>Undo</button>
     <button id="office-drawing-redo" type="button" disabled>Redo</button>
     <button id="office-drawing-all" type="button">Select All</button>
+    <button id="office-drawing-clear-all" type="button" title="Clear the drawing workspace" disabled>Clear All</button>
     <button id="office-drawing-copy" type="button">Copy</button>
     <button id="office-drawing-paste" type="button">Paste</button>
   </div>
@@ -1591,6 +1595,7 @@
   </div>
   <div id="image-room-common" class="image-tools" aria-label="Image Room selection and drawing tools">
     <button id="image-room-all" type="button">Select All</button>
+    <button id="image-room-clear-all" type="button" title="Clear all images and drawings from the current page" disabled>Clear All</button>
     <button id="image-room-copy" type="button">Copy</button>
     <button id="image-room-paste" type="button">Paste</button>
     <button id="image-room-drawing" type="button" aria-pressed="false">Drawing Tools</button>
@@ -4557,6 +4562,7 @@ function updateFormattingControls(bounds, multiple) {
   for (const control of formulaKeys.querySelectorAll("button, select")) control.disabled = fxInput.readOnly;
   byId("sheet-link-tool").textContent = sheetStyles[activeId]?.link && hasSheetSelection ? "Edit Link…" : "Add Link…";
   byId("sheet-clear-scope").querySelector('[value="contents"]').disabled = !hasSheetSelection;
+  byId("sheet-clear-all").disabled = sheetDetails.protected || fileActionBusy;
   for (const option of byId("sheet-insert-select").querySelectorAll('option[value]:not([value=""])')) {
     const [axis] = option.value.split("-");
     option.disabled = Boolean(separate) || selectionAxis === (axis === "row" ? "column" : "row");
@@ -5086,6 +5092,7 @@ function selectSheetScope(scope) {
 
 runOnChoice(byId("sheet-select-scope"), selectSheetScope);
 byId("sheet-select-all").onclick = () => selectSheetScope("all");
+byId("sheet-clear-all").onclick = clearActiveEditor;
 byId("sheet-manual-select").onclick = () => {
   commitOpenCell();
   const active = grid.toggleAttribute("data-manual-select");
@@ -7529,6 +7536,7 @@ byId("doc-manual-select").onclick = () => {
   setStatus(active ? "Drag across table cells to select a range. Choose Manual Select again to edit text." : "Direct document editing enabled.");
 };
 byId("doc-select-all").onclick = () => selectDocumentScope("all");
+byId("doc-clear-all").onclick = clearActiveEditor;
 
 docPage.addEventListener("pointerdown", event => {
   suppressDocumentManualClick = false;
@@ -9292,6 +9300,8 @@ function setWorkspaceFilename(name) {
 
 function setFileActionBusy(busy) {
   fileActionBusy = busy;
+  byId("sheet-clear-all").disabled=busy||sheetDetails.protected;
+  byId("doc-clear-all").disabled=busy;
   byId("production-open").disabled = busy;
   openWorkbooks?.render();
   updatePrintControl();
@@ -9779,7 +9789,8 @@ function clearActiveEditor() {
   fileMenu.open = false;
   const isDoc = currentMode === "word";
   if (!isDoc && sheetDetails.protected) return protectedSheetMessage();
-  if (!confirm(isDoc ? "Clear the document?" : "Clear the spreadsheet?")) return;
+  if (!confirm(isDoc ? "Clear all contents of the open document? You can use Undo." : "Clear all contents and formatting in the current worksheet? You can use Undo.")) return;
+  placedDrawings.clear();
   commitOpenCell();
   if (isDoc) {
     if (!blankDocumentWithUndo()) return;
@@ -12548,6 +12559,7 @@ const placedDrawings=officeDrawing.placedPictures({
     for(const picture of pictures)ctx.drawImage(picture,0,0,canvas.width,canvas.height);
     for(const drawing of drawings)officeDrawing.paint(ctx,drawingPreview?.item===drawing?drawingPreview.replacement:drawing);
     undo.disabled=!history.length;redo.disabled=!future.length;insert.disabled=!pictures.length&&!drawings.length;
+    byId("office-drawing-clear-all").disabled=insert.disabled;
   }
   function change(next,images=pictures){history.push({drawings,pictures});future=[];drawings=next;pictures=images;display();binding.refresh();}
   function step(from,to){const state=from.pop();if(!state)return;to.push({drawings,pictures});({drawings,pictures}=state);display();binding.refresh();}
@@ -12560,6 +12572,7 @@ const placedDrawings=officeDrawing.placedPictures({
   });
   undo.onclick=()=>step(history,future);redo.onclick=()=>step(future,history);
   byId("office-drawing-all").onclick=()=>{binding.clear();page.setAttribute("data-selected","");status.textContent="Entire drawing selected. Choose Copy.";};
+  byId("office-drawing-clear-all").onclick=()=>{if(!drawings.length&&!pictures.length)return;if(!confirm("Clear all drawings and pasted pictures? You can use Undo."))return;binding.clear();page.removeAttribute("data-selected");change([],[]);status.textContent="Drawing workspace cleared.";};
   page.addEventListener("pointerdown",()=>page.removeAttribute("data-selected"),true);
   byId("office-drawing-copy").onclick=async()=>{
     try{await officeDrawing.copyImage(new Promise(resolve=>canvas.toBlob(resolve,"image/png")));documentCopyIsCurrent=sheetCopyIsCurrent=false;status.textContent="Drawing copied.";}
@@ -13223,7 +13236,7 @@ function refreshPdfControls() {
   clearSelection.textContent = pdfImageClipboard && !canClearSelection ? "Clear Image Clipboard" : "Clear selected content";
   clearSelection.disabled = pdfBusy || (!canClearSelection && !pdfImageClipboard);
   const manual = byId("pdf-manual-select");
-  manual.disabled = byId("pdf-select-all").disabled = busy || !editing || !ready || !pdfSession?.canModifyContents;
+  manual.disabled = byId("pdf-select-all").disabled = byId("pdf-clear-all").disabled = busy || !editing || !ready || !pdfSession?.canModifyContents;
   manual.setAttribute("aria-pressed", String(Boolean(editing && pdfManualSelection)));
   pdfDialog.toggleAttribute("data-area-tool", Boolean(editing && (pdfManualSelection || pdfAreaDrag?.active)));
   byId("pdf-remove-text").hidden = !pdfSelectedNote?.source;
@@ -13336,6 +13349,8 @@ function pdfCellEdges(note) {
   });
 }
 
+function pdfPageCleared(number) { return Boolean(pdfSession?.notes.some(note=>note.page===number&&note.pageCleared)); }
+
 function displayPdfNotes(view = null) {
   if (!view) {
     for (const page of pdfViews.filter(item => item.rendered)) displayPdfNotes(page);
@@ -13354,10 +13369,13 @@ function displayPdfNotes(view = null) {
   displayPdfImageFrame(view);
   const editing = pdfEditing && !pdfOriginal && pdfSession.canAnnotate;
   view.linkLayer.inert = editing;
+  const cleared=pdfPageCleared(view.number);
+  view.linkLayer.hidden=!pdfOriginal&&cleared;
   if (!view.rendered || pdfOriginal) return;
   const notes = pdfSession.notes.filter(note => note.page === view.number);
   const replacements = new Map();
   for (const note of notes) {
+    if(note.pageCleared){ink.append(pdfSvg("rect",{x:0,y:0,width:viewport.width,height:viewport.height,fill:"#ffffff"}));continue;}
     if (note.drawing) { const path=officeDrawing.pathElement(note.drawing);ink.append(path);view.drawingItems.set(note,path);continue; }
     const { source } = note;
     if (source) {
@@ -13433,7 +13451,7 @@ function displayPdfNotes(view = null) {
     const { cover, background } = pdfInlineEntry.source;
     ink.append(pdfSvg("rect", { ...cover, fill: "rgb(" + background.join(",") + ")" }));
   }
-  if (!editing || !pdfSession.canReplaceText) return;
+  if (!editing || !pdfSession.canReplaceText || cleared) return;
   for (const region of view.regions) {
     const note = replacements.get(region.index);
     if (note?.image) continue;
@@ -14181,7 +14199,7 @@ function pdfSelectableRuns(view) {
       width, height: region?.cover.height ?? run.size * 1.15 };
     if (width > 0 && box.height > 0) runs.push({ group, run, format, box, font: measure.font });
   };
-  for (const region of view.regions) {
+  for (const region of pdfPageCleared(view.number)?[]:view.regions) {
     const note = replacements.get(region.index);
     if (note?.image || note?.clear) continue;
     if (note) add(note, note);
@@ -14344,7 +14362,7 @@ function beginPdfBlankDrag(view, event) {
       event.ctrlKey || event.metaKey || event.altKey || pdfPendingNote || pdfBusy ||
       !pdfEditing || pdfOriginal || !view.rendered) return;
   if (!finishPdfInlineEntry(true)) return;
-  const hasText = view.regions.length || pdfSession.notes.some(note => note.page === view.number && note.text);
+  const hasText = (!pdfPageCleared(view.number)&&view.regions.length) || pdfSession.notes.some(note => note.page === view.number && note.text);
   if (!hasText) {
     startPdfArea(view, event, true);
     return;
@@ -15243,7 +15261,7 @@ function samplePdfAreaBackground(view, box) {
     if (x < 0 || y < 0 || x >= viewport.width || y >= viewport.height) continue;
     const visible = masks.findLast(({ cover }) =>
       x >= cover.x && x <= cover.x + cover.width && y >= cover.y && y <= cover.y + cover.height);
-    const rgb = visible?.background ||
+    const rgb = visible?.background || (pdfPageCleared(view.number)?[255,255,255]:null) ||
       Array.from(context.getImageData(Math.floor(x * ratioX), Math.floor(y * ratioY), 1, 1).data.slice(0, 3));
     const key = rgb.map(value => value >> 4).join(",");
     const prior = counts.get(key);
@@ -15306,6 +15324,20 @@ byId("pdf-select-all").onclick = () => {
   selectPdfPageArea(view, { x: 0, y: 0, width: view.viewport.width, height: view.viewport.height });
   pdfScroll.focus({ preventScroll: true });
   pdfMessage.textContent = "Selected all of page " + view.number + ".";
+};
+
+byId("pdf-clear-all").onclick=()=>{
+  if(!pdfEditing||pdfOriginal||pdfBusy||fileActionBusy||!pdfSession?.canModifyContents)return;
+  const view=visiblePdfPageTarget(pdfPasteAnchor)?.view;
+  if(!view)return;
+  const number=view.number;
+  if(!confirm("Clear all contents of PDF page "+number+"? The page will remain blank. You can use Undo."))return;
+  if(!finishPdfInlineEntry(true))return;
+  pdfDrawing.set(false);pdfManualSelection=false;
+  const notes=pdfSession.notes.filter(note=>note.page!==number);
+  notes.push({page:number,pageCleared:true,clear:true});
+  changePdfNotes(notes,"PDF page "+number+" cleared.",number);
+  pdfScroll.focus({preventScroll:true});
 };
 
 function withPdfReplacement(previous, replacement) {
@@ -16536,6 +16568,7 @@ async function copyPdfArea(view, box, raw = false) {
   context.setTransform(sx, 0, 0, sy, -box.x * sx, -box.y * sy);
   for (const note of pdfSession.notes) {
     if (note.page !== view.number) continue;
+    if(note.pageCleared){context.fillStyle="#ffffff";context.fillRect(0,0,viewport.width,viewport.height);continue;}
     if (note.drawing) { officeDrawing.paint(context,note.drawing); continue; }
     const source = note.source;
     if (source) {
@@ -16692,6 +16725,11 @@ function pdfDrawColor(writer, hex) {
 async function drawPdfNote(writer, output, page, viewport, fontFor, note) {
   const unit = Math.hypot(viewport.transform[0], viewport.transform[1]);
   const angle = writer.degrees(viewport.rotation);
+  if(note.pageCleared){
+    page.node.set(writer.PDFName.of("Contents"),output.context.obj([]));
+    page.node.delete(writer.PDFName.of("Annots"));
+    return;
+  }
   if(note.drawing){
     const d=note.drawing;
     const path=officeDrawing.pathData(d,p=>{const [x,y]=viewport.convertToPdfPoint(p.x,p.y);return [x,-y];});
@@ -17052,7 +17090,8 @@ function applyPdfPaintedTextColors(regions, paintedText) {
 }
 
 function pdfClipboardGridLines(view) {
-  const lines=[...(view.clipboardGeometry?.lines||[])], fills=[...(view.clipboardGeometry?.fills||[])];
+  const geometry=pdfPageCleared(view.number)?null:view.clipboardGeometry;
+  const lines=[...(geometry?.lines||[])], fills=[...(geometry?.fills||[])];
   for (const note of pdfSession.notes.filter(note=>note.page===view.number&&note.cell)) {
     if(note.cell.fill)fills.push({x:note.x,y:note.y,width:note.width,height:note.height,color:note.cell.fill});
     const {x,y,width,height}=note;
@@ -17239,7 +17278,7 @@ function pdfSelectedGrids(view,ranges,cover,all=pdfSelectableRuns(view)) {
 function pdfSelectionPictures(view,cover) {
   if(!cover||cover.width<=0||cover.height<=0)return [];
   const pictures=[];
-  for(const box of view.clipboardGeometry?.images||[]){
+  for(const box of pdfPageCleared(view.number)?[]:view.clipboardGeometry?.images||[]){
     if(pdfClipboardIntersects(box,cover))pictures.push({box});
   }
   for(const note of pdfSession.notes.filter(n=>n.page===view.number&&(n.image||n.drawing))){
@@ -17288,7 +17327,7 @@ function displayPdfContentHighlights(view) {
     imageHighlight.append(rect);
   }
   // A scanned page is copied as a visual crop, rather than individual pictures.
-  if(area&&!pictures.length&&!view.regions.length&&!pdfSession.notes.some(note=>note.page===view.number&&note.text)){
+  if(area&&!pdfPageCleared(view.number)&&!pictures.length&&!view.regions.length&&!pdfSession.notes.some(note=>note.page===view.number&&note.text)){
     for(const box of view.clipboardGeometry?.largeImages||[]){
       const intersection=pdfIntersectionBox(box,area);
       if(intersection)imageHighlight.append(pdfSvg("rect",intersection));
@@ -17445,9 +17484,10 @@ async function buildWordFromPdf(session, includeEdits) {
       page.getAnnotations({ intent: "display" }).catch(() => []),
     ]);
     const notes = notesByPage.get(number) || [];
-    const hasText = content.items.some(item => item.str?.trim());
-    const blocks = pdfWordParagraphs(collectPdfWordText(page, viewport, content, annotations, notes), viewport.width);
-    let imageRegions = [{ x: 0, y: 0, width: viewport.width, height: viewport.height }];
+    const cleared=notes.some(note=>note.pageCleared);
+    const hasText = !cleared&&content.items.some(item => item.str?.trim());
+    const blocks = pdfWordParagraphs(collectPdfWordText(page, viewport, cleared?{items:[],styles:{}}:content, cleared?[]:annotations, notes), viewport.width);
+    let imageRegions = cleared?[]:[{ x: 0, y: 0, width: viewport.width, height: viewport.height }];
     if (hasText) {
       const operators = await page.getOperatorList().catch(() => null);
       imageRegions = operators ? pdfWordImageRegions(viewport, operators, engine.OPS) : [];
@@ -18382,7 +18422,7 @@ restorePdfTabPreference();
   }, { once: true });
 })();
 </script>
-<script src="./image-editor-v151.js?v=151"></script>
-<script src="./image-room-v151.js?v=151"></script>
+<script src="./image-editor-v152.js?v=152"></script>
+<script src="./image-room-v152.js?v=152"></script>
 </body>
 </html>
