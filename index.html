@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v153-1">
+<meta name="office-lite-build" content="v154-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -107,6 +107,8 @@
   #image-editor { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: auto; }
   .office-drawing-toolbar label { display:inline-flex;align-items:center;gap:5px;white-space:nowrap; }
   .office-drawing-toolbar input[type=number] { width:65px; }
+  .office-drawing-toolbar textarea { width:min(260px,55vw);min-height:36px;max-height:100px;resize:vertical;box-sizing:border-box;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit; }
+  .office-drawing-toolbar button[aria-pressed="true"] { background:var(--tool-background,var(--canvas));border-color:var(--accent); }
   .office-drawing-toolbar[hidden], .office-drawing-toolbar label[hidden] { display:none; }
   #office-drawing-page[data-selected]::after { content:"";position:absolute;inset:0;background:#80808022;outline:2px dashed #14699a;pointer-events:none; }
   #pdf-drawing[aria-pressed="true"], #image-drawing[aria-pressed="true"] { background:var(--tool-background,var(--canvas));border-color:var(--accent); }
@@ -704,7 +706,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.153</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.154</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -2169,7 +2171,7 @@ if(__exports != exports)module.exports = exports;return module.exports}));
 <script src="./office-autosave-v133.js"></script>
 <script src="./office-print-v132.js"></script>
 <script src="./office-linked-workbooks-v133.js"></script>
-<script src="./office-drawing-v151.js"></script>
+<script src="./office-drawing-v154.js"></script>
 <script>
 const DEFAULT_ROWS = 30;
 const DEFAULT_COLS = 14;
@@ -3316,12 +3318,15 @@ docPage.addEventListener("paste", event => {
   menuPasteGeneration++;
   let html = transfer.getData("text/html");
   let text = transfer.getData("text/plain");
+  const image=clipboardEventImage(transfer);
+  const target=captureEditTarget();
+  if(officeDrawing.hasImageCopy(true)||(!text&&!html&&!image&&officeDrawing.hasImageCopy())){event.preventDefault();pasteLocalImage(target);return;}
+  if(image){event.preventDefault();pasteIntoEditor(target,text,html,false,"all",image);return;}
   if (!html && !text) {
-    const local = documentClipboard || (sheetCopyIsCurrent ? sheetClipboard : null);
+    const local = documentCopyIsCurrent ? documentClipboard : sheetCopyIsCurrent ? sheetClipboard : null;
     html = local?.html || "";
     text = local?.text || "";
   }
-  const target = captureEditTarget();
   const current = currentDocumentRangeClipboard(text, html);
   if (current) ({ text, html } = current);
   else documentCopyIsCurrent = false;
@@ -5110,6 +5115,7 @@ runOnChoice(byId("sheet-clear-scope"), choice => {
 
 excelWrap.addEventListener("keydown", event => {
   if (cellEditor || event.isComposing || handleSheetHistoryShortcut(event)) return;
+  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="v"&&officeDrawing.hasImageCopy(true)){event.preventDefault();void pasteFromMenu(captureEditTarget());return;}
   const { key } = event;
   if (event.altKey && key === "=") {
     event.preventDefault();
@@ -5999,7 +6005,8 @@ function pasteRangeFromInput(event, finishEdit) {
   if (!data) return;
   const text = data.getData("text/plain"), html = data.getData("text/html");
   const picture = clipboardEventImage(data);
-  const hasPictures = picture || /<img\b/i.test(html);
+  const localPicture=officeDrawing.hasImageCopy(true)||(!text&&!html&&!picture&&officeDrawing.hasImageCopy());
+  const hasPictures = localPicture || picture || /<img\b/i.test(html);
   const content = readSheetPaste(text, html);
   const values = content?.values;
   const singleFormula = Boolean(content?.externalFormulas?.[0]?.[0] ||
@@ -6012,12 +6019,14 @@ function pasteRangeFromInput(event, finishEdit) {
     formulaBarDraft = null;
     saveLocal();
   }
-  if (hasPictures) pasteIntoEditor(captureEditTarget(), text, html, false, "all", picture);
+  if(localPicture)pasteLocalImage(captureEditTarget());
+  else if (hasPictures) pasteIntoEditor(captureEditTarget(), text, html, false, "all", picture);
   else pasteSheetRange(content);
   excelWrap.focus({ preventScroll: true });
 }
 
 function rememberSheetCopy(content) {
+  officeDrawing.forgetImageCopy();
   documentClipboard = null;
   documentCopyIsCurrent = false;
   sheetClipboard = content;
@@ -6102,7 +6111,9 @@ excelWrap.addEventListener("paste", event => {
   const target = captureEditTarget();
   const mode = pendingSheetPaste && pasteTargetIsCurrent(pendingSheetPaste.target) ? pendingSheetPaste.mode : "all";
   pendingSheetPaste = null;
-  pasteIntoEditor(target, data.getData("text/plain"), data.getData("text/html"), false, mode, clipboardEventImage(data));
+  const text=data.getData("text/plain"),html=data.getData("text/html"),image=clipboardEventImage(data);
+  if(officeDrawing.hasImageCopy(true)||(!text&&!html&&!image&&officeDrawing.hasImageCopy()))pasteLocalImage(target,mode);
+  else pasteIntoEditor(target,text,html,false,mode,image);
 });
 
 const formulaCopyReferences = /"(?:[^"]|"")*"|'(?:[^']|'')*'|(?<![\w.$])(\$?[A-Z]{1,3}|\$?[1-9]\d{0,6})(\s*:\s*)(\$?[A-Z]{1,3}|\$?[1-9]\d{0,6})(?![\w.$!(])|(?<![\w.$])(\$?)([A-Z]{1,3})(\$?)([1-9]\d{0,6})(?![\w.$!(])/gi;
@@ -7051,6 +7062,31 @@ async function pasteSpreadsheetPictures(target, pictures, text, systemOnly, mode
   }
 }
 
+async function pasteDocumentPicture(target, pictures) {
+  const generation=menuPasteGeneration;
+  try {
+    const image=pictures.stored || await loadOfficeRaster(pictures.file,"Pasted image");
+    if(generation!==menuPasteGeneration || activeStorageTool()!=="word" || !pasteTargetIsCurrent(target))return;
+    if(JSON.stringify(workspaceData()).length+image.src.length+512>MAX_WORKSPACE_SIZE){
+      setStatus("The workspace is too large to store this picture. Use a smaller image.");
+      return;
+    }
+    resetDocumentTableSelection();
+    focusEditTarget(target);
+    const picture=makeOfficeImage(fittedOfficeImage(image,520,640));
+    if(document.execCommand("insertHTML",false,picture.outerHTML)){
+      finishDocumentFormatting();
+      setStatus("Image pasted into the document.");
+    }else setStatus("Could not paste the picture.");
+  }catch(error){setStatus(error.message||"Could not paste the image.");}
+}
+function pasteLocalImage(target,mode="all"){
+  const generation=menuPasteGeneration;
+  void officeDrawing.readImageCopy().then(clip=>{
+    if(clip&&generation===menuPasteGeneration&&activeStorageTool()===target.mode&&pasteTargetIsCurrent(target))
+      pasteIntoEditor(target,clip.text,clip.html,false,mode,clip.image);
+  }).catch(error=>setStatus(error.message||"Could not paste the copied image."));
+}
 function pasteIntoEditor(target, text, html = "", systemOnly = false, mode = "all", image = null) {
   if (!pasteTargetIsCurrent(target)) return;
   focusEditTarget(target);
@@ -7059,6 +7095,8 @@ function pasteIntoEditor(target, text, html = "", systemOnly = false, mode = "al
     return;
   }
   if (target.mode === "word") {
+    const pictures=spreadsheetClipboardPictures(text,html,image);
+    if(pictures&&!pictures.template){void pasteDocumentPicture(target,pictures);return;}
     if ((text || html) && target.docTable && pasteDocumentCellRange(target.docTable, html, text)) return;
     if (text || html) pasteDocument(html, text);
     else setStatus("The clipboard has no text to paste.");
@@ -7082,8 +7120,10 @@ function pasteCopiedSheetCells(target, mode = "all") {
   pasteSheetRange(sheetClipboard, mode);
 }
 
-async function readSystemClipboard(includeImage = false, rawHtml = false) {
+async function readSystemClipboard(includeImage = false, rawHtml = false, useLocalImage=true) {
+  if(includeImage&&useLocalImage&&officeDrawing.hasImageCopy(true))return officeDrawing.readImageCopy();
   const clipboard = navigator.clipboard;
+  try{
   if (clipboard?.read) {
     let items;
     if (rawHtml) {
@@ -7109,10 +7149,22 @@ async function readSystemClipboard(includeImage = false, rawHtml = false) {
       }
       if (text && html && (!includeImage || image)) break;
     }
+    if(includeImage&&useLocalImage&&!text&&!html&&!image&&officeDrawing.hasImageCopy()){
+      const local=await officeDrawing.readImageCopy();if(local)return local;
+    }
     return { text, html, image };
+  }
+  if(includeImage&&useLocalImage&&officeDrawing.hasImageCopy()){
+    const local=await officeDrawing.readImageCopy();if(local)return local;
   }
   if (clipboard?.readText) return { text: await clipboard.readText(), html: "" };
   throw new Error("System clipboard reading is unavailable.");
+  }catch(error){
+    if(includeImage&&useLocalImage&&officeDrawing.hasImageCopy()){
+      const local=await officeDrawing.readImageCopy();if(local)return local;
+    }
+    throw error;
+  }
 }
 
 let pendingSheetPaste = null;
@@ -7137,12 +7189,12 @@ async function pasteFromMenu(target, fromSystem = false, mode = "all") {
   focusEditTarget(target);
   let clip, readFailed = false;
   try {
-    clip = await readSystemClipboard(target.mode === "excel", target.mode === "excel");
+    clip = await readSystemClipboard(true, target.mode === "excel", !fromSystem);
   } catch {
     readFailed = true;
   }
   if (generation !== menuPasteGeneration || !pasteTargetIsCurrent(target)) return;
-  if (!fromSystem && target.mode === "word" && clip) clip = currentDocumentRangeClipboard(clip.text, clip.html) || clip;
+  if (!fromSystem && target.mode === "word" && clip&&!clip.image) clip = currentDocumentRangeClipboard(clip.text, clip.html) || clip;
   if (!fromSystem && !clip?.text && !clip?.html && !clip?.image) {
     if (currentSheetCopy && sheetClipboard === currentSheetCopy) {
       if (currentSheetCopy.cut && mode !== "all") setStatus("Paste cut cells using the All option.");
@@ -8749,6 +8801,7 @@ function copyDocumentCellRange(editTarget, action, event) {
       previousDocumentRanges.unshift({ stamp: documentClipboard.stamp, text: documentClipboard.text.replace(/\r\n/g, "\n") });
       if (previousDocumentRanges.length > 2) previousDocumentRanges.pop();
     }
+    officeDrawing.forgetImageCopy();
     documentClipboard = content;
     documentCopyIsCurrent = true;
     invalidateSheetCopy();
@@ -8796,6 +8849,7 @@ function writeDocumentToSystemClipboard(content) {
 
 function rememberDocumentTextCopy(range) {
   if (!range || range.collapsed) return null;
+  officeDrawing.forgetImageCopy();
   documentCopyIsCurrent = true;
   documentClipboard = {
     text: document.getSelection().toString() || range.toString(),
@@ -8824,6 +8878,7 @@ for (const action of ["copy", "cut"]) {
 docPage.addEventListener("keydown", event => {
   if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
   const key = event.key.toLowerCase();
+  if(key==="v"&&officeDrawing.hasImageCopy(true)){event.preventDefault();void pasteFromMenu(captureEditTarget());return;}
   if (key === "v" && documentCopyIsCurrent && documentClipboard) {
     event.preventDefault();
     menuPasteGeneration++;
@@ -12589,7 +12644,8 @@ const placedDrawings=officeDrawing.placedPictures({
   };
   async function addFiles(files){const images=await Promise.all(files.map(file=>createImageBitmap(file)));change(drawings,[...pictures,...images]);}
   byId("office-drawing-paste").onclick=async()=>{try{await officeDrawing.pasteImages(addFiles);}catch(error){status.textContent=error.message;}};
-  dialog.addEventListener("paste",event=>{const files=Array.from(event.clipboardData.files).filter(file=>file.type.startsWith("image/"));if(files.length){event.preventDefault();void addFiles(files);}});
+  dialog.addEventListener("paste",event=>{if(event.target.closest?.("input,textarea,[contenteditable]"))return;const files=Array.from(event.clipboardData.files).filter(file=>file.type.startsWith("image/"));if(officeDrawing.hasImageCopy(true)||(!files.length&&!event.clipboardData.getData("text/plain")&&officeDrawing.hasImageCopy())){event.preventDefault();void officeDrawing.pasteImages(addFiles).catch(error=>status.textContent=error.message);}else if(files.length){event.preventDefault();void addFiles(files);}});
+  dialog.addEventListener("keydown",event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="v"&&officeDrawing.hasImageCopy(true)&&!event.target.matches("input,textarea")){event.preventDefault();void officeDrawing.pasteImages(addFiles).catch(error=>status.textContent=error.message);}});
   function open(){
     if(fileActionBusy)return;
     if(currentMode==="excel"&&sheetDetails.protected)return protectedSheetMessage();
@@ -13718,9 +13774,10 @@ async function preparePdfViews() {
         add:drawing=>changePdfNotes([...pdfSession.notes,{page:view.number,drawing,text:"",...officeDrawing.bounds(drawing)}],"Drawing added. Undo or continue drawing.",view.number),
         replace:(item,drawing)=>changePdfNotes(pdfSession.notes.map(note=>note===item?{...note,drawing,...officeDrawing.bounds(drawing)}:note),"Drawing position updated.",view.number),
         preview:(item,drawing)=>{
-          if(view.previewDrawingNote){const previous=view.drawingItems.get(view.previewDrawingNote);previous?.setAttribute("d",officeDrawing.pathData(view.previewDrawingNote.drawing));}
+          const replace=(note,next)=>{const previous=view.drawingItems.get(note);if(previous){const node=officeDrawing.pathElement(next);previous.replaceWith(node);view.drawingItems.set(note,node);}};
+          if(view.previewDrawingNote)replace(view.previewDrawingNote,view.previewDrawingNote.drawing);
           view.previewDrawingNote=item;
-          if(item)view.drawingItems.get(item)?.setAttribute("d",officeDrawing.pathData(drawing));
+          if(item)replace(item,drawing);
           return true;
         },
         erase:items=>changePdfNotes(pdfSession.notes.filter(note=>!items.has(note)),"Drawing erased.",view.number)
@@ -14481,6 +14538,7 @@ function pdfTextSelectionContent(selection) {
 }
 
 function rememberPdfTextClipboard(content) {
+  officeDrawing.forgetImageCopy();
   invalidateSheetCopy();
   documentCopyIsCurrent = false;
   pdfTextClipboard = content;
@@ -16339,8 +16397,9 @@ function openPdfPageMenu(view, event, element) {
 }
 
 pdfScroll.addEventListener("keydown", event => {
+  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="v"&&officeDrawing.hasImageCopy(true)&&!event.target.closest?.("input,textarea,[contenteditable]")){event.preventDefault();pdfPasteButton.click();return;}
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" &&
-      !event.target.closest("input,textarea,[contenteditable]") && !byId("pdf-select-all").disabled) {
+      !event.target.closest?.("input,textarea,[contenteditable]") && !byId("pdf-select-all").disabled) {
     event.preventDefault();
     byId("pdf-select-all").click();
     return;
@@ -16425,8 +16484,9 @@ document.addEventListener("paste", event => {
   if (!data) return;
   const text = data.getData("text/plain"), html = data.getData("text/html");
   const image = clipboardEventImage(data);
-  if (inline?.replacing && text) return;
-  if (inline?.input.value && !html && !image && !/[\r\n\t]/.test(text)) return;
+  const localImage=officeDrawing.hasImageCopy(true)||(!text&&!html&&!image&&officeDrawing.hasImageCopy());
+  if (inline?.replacing && text && !image && !localImage) return;
+  if (inline?.input.value && !html && !image && !localImage && !/[\r\n\t]/.test(text)) return;
   event.preventDefault();
   if (inline) {
     const { view, point, input } = inline;
@@ -16434,6 +16494,7 @@ document.addEventListener("paste", event => {
     if (!finishPdfInlineEntry(true)) return;
     pdfPasteAnchor = { view, x: point.x, y: Math.min(nextY, view.viewport.height - 1) };
   }
+  if(localImage){void pasteOnPdf(()=>officeDrawing.readImageCopy());return;}
   const local = currentOfficePdfClipboard();
   const marker = /\bdata-office-(?:doc-)?copy=["']([\w-]+)["']/i.exec(html)?.[1];
   const clip = local && !image && (marker && marker === local.stamp || !html && !text)
@@ -16671,18 +16732,9 @@ async function copySelectedPdfAreaImage(area) {
     invalidateSheetCopy();
     documentCopyIsCurrent = false;
     pdfTextClipboard = null;
-    let copied = false;
-    if (navigator.clipboard?.write && typeof ClipboardItem === "function") {
-      try {
-        await navigator.clipboard.write([new ClipboardItem({
-          "image/png":blob,
-          "text/html":new Blob([makeOfficeImage(image).outerHTML],{type:"text/html"})
-        })]);
-        copied = true;
-      } catch { /* Paste Image remains available inside OfficeLite. */ }
-    }
+    const copied=await officeDrawing.copyImage(blob,makeOfficeImage(image).outerHTML);
     refreshPdfControls();
-    pdfMessage.textContent = copied ? "Selected area copied as an image." : "Selected area copied. Use Paste Image in OfficeLite.";
+    pdfMessage.textContent = copied ? "Selected area copied as an image." : "Selected area copied in OfficeLite. Use Paste in any suite.";
   });
 }
 
@@ -16741,6 +16793,13 @@ async function drawPdfNote(writer, output, page, viewport, fontFor, note) {
   }
   if(note.drawing){
     const d=note.drawing;
+    if(d.text){
+      const {box,image}=officeDrawing.image(d);
+      const picture=await output.embedPng(image.src);
+      const [x,y]=viewport.convertToPdfPoint(box.x,box.y+box.height);
+      page.drawImage(picture,{x,y,width:box.width/unit,height:box.height/unit,rotate:angle});
+      return;
+    }
     const path=officeDrawing.pathData(d,p=>{const [x,y]=viewport.convertToPdfPoint(p.x,p.y);return [x,-y];});
     page.drawSvgPath(path,{x:0,y:0,borderWidth:d.width/unit,borderColor:pdfDrawColor(writer,d.stroke),
       color:d.fill?pdfDrawColor(writer,d.fill):undefined,opacity:d.opacity,borderOpacity:d.opacity,
@@ -18431,7 +18490,7 @@ restorePdfTabPreference();
   }, { once: true });
 })();
 </script>
-<script src="./image-editor-v152.js?v=152"></script>
-<script src="./image-room-v152.js?v=152"></script>
+<script src="./image-editor-v154.js?v=154"></script>
+<script src="./image-room-v154.js?v=154"></script>
 </body>
 </html>
