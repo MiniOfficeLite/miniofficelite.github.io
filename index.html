@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v152-1">
+<meta name="office-lite-build" content="v153-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -704,7 +704,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.152</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.153</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -3401,7 +3401,8 @@ function formulaError(message = "#VALUE!") {
 function literalValue(raw) {
   if (raw.startsWith("'")) return raw.slice(1);
   const text = raw.trim();
-  if (!text) return raw || null;
+  // Copied tables and imported workbooks may contain spaces or NBSP in visually blank cells.
+  if (!text) return null;
   if (/^(TRUE|FALSE)$/i.test(text)) return text.toUpperCase() === "TRUE";
   if (formulaErrors.has(text.toUpperCase())) return new FormulaError(text.toUpperCase());
   const percent = text.endsWith("%");
@@ -9132,7 +9133,7 @@ function autoSumSelection() {
   const cache = new Map();
   const id = (r, c) => colToName(c) + r;
   const isNumber = (r, c) => !mergeOwners.has(id(r, c)) && typeof getCellValue(id(r, c), cache) === "number";
-  const canWrite = (r, c) => r <= MAX_ROWS && c < MAX_COLS && !sheetData[id(r, c)] && !mergeOwners.has(id(r, c)) &&
+  const canWrite = (r, c) => r <= MAX_ROWS && c < MAX_COLS && !sheetData[id(r, c)]?.trim() && !mergeOwners.has(id(r, c)) &&
     (!sheetDetails.protected || r <= rows && c < cols && !isProtectedCell(id(r, c)));
   const jobs = [];
   if (selectionAxis || r1 !== r2 || c1 !== c2) {
@@ -9992,6 +9993,7 @@ function excelFormulaSource(text) {
 
 function formulaCellXml(cell, value, formula = "", errorMap = {}) {
   const tag = formula ? '<f>' + xml(formula) + '</f>' : "";
+  if (!formula && value === null) return cell + "/>";
   if (typeof value === "number") return cell + '>' + tag + '<v>' + value + '</v></c>';
   if (typeof value === "boolean") return cell + ' t="b">' + tag + '<v>' + (value ? "1" : "0") + '</v></c>';
   if (value instanceof FormulaError) return cell + ' t="e">' + tag + '<v>' + xml(errorMap[value.message] || value.message) + '</v></c>';
@@ -10348,8 +10350,14 @@ async function makeWorkbookPackage() {
       throw new Error("Export supports cell edits in this workbook. Undo layout changes or save a Workspace copy.");
     }
     const addresses = new Set([...Object.keys(originalSheet.sheetData), ...Object.keys(sheet.sheetData)]);
-    const ids = [...addresses].filter(id => (originalSheet.sheetData[id] ?? "") !== (sheet.sheetData[id] ?? ""));
     const protectionChanged = sheet.details.protectionEdited === true;
+    const ids = [...addresses].filter(id => {
+      const before = originalSheet.sheetData[id] ?? "", after = sheet.sheetData[id] ?? "";
+      // Write visually blank placeholders as empty Excel cells so arithmetic remains correct
+      // when the saved workbook is recalculated by another spreadsheet program.
+      return before !== after || Boolean(after && !after.trim() &&
+        (!originalSheet.details.protected || originalSheet.details.unlocked[id] || protectionChanged));
+    });
     const previousLocks = originalSheet.details.unlocked ?? {};
     const currentLocks = sheet.details.protection ? sheet.details.unlocked ?? {} : previousLocks;
     const lockAddresses = new Set([...Object.keys(previousLocks), ...Object.keys(currentLocks)]);
@@ -11112,7 +11120,8 @@ function xlsxTrue(value) {
 }
 
 function xlsxLiteral(text) {
-  return text && (text.startsWith("=") || text.startsWith("'") || typeof literalValue(text) !== "string") ? "'" + text : text;
+  if (!text.trim()) return text;
+  return text.startsWith("=") || text.startsWith("'") || typeof literalValue(text) !== "string" ? "'" + text : text;
 }
 
 async function readXlsxWorkbook(file) {
