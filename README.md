@@ -15,3 +15,7 @@ AutoSave keeps drafts inside the browser. Clearing browser data deletes them, so
 
 ## Third-party software
 PDF.js 6.5.438 and pdf-lib are bundled inside `index.html` with their license texts. `marked` (Markdown) is included inline.
+
+## Touch screens
+- Spreadsheet: press and hold a cell or header, then drag to select. Drag the green dot to adjust. Press, hold and lift to open the Edit menu.
+- Phones: the **Tools** button shows or hides the extra header buttons.

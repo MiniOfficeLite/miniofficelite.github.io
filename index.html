@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' 'sha256-L4lcFZT3LNR0LLYfygglPHy5fE7ME/jfLBtOw9A00Jo=' 'sha256-plDwe6Z3nWPf5llkrwToCB4BGIH1VMKpkiHxml2RxXc=' 'sha256-y62kfvooWUj3DKEzH869ZoOPsrT2V7865y5AY6SIQY0='; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' 'sha256-L4lcFZT3LNR0LLYfygglPHy5fE7ME/jfLBtOw9A00Jo=' 'sha256-2kp5k8rjoZmlKtgsg7fn1U/nz/Q7vbMw8EQD3Kvxhuw=' 'sha256-y62kfvooWUj3DKEzH869ZoOPsrT2V7865y5AY6SIQY0='; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v155-1">
+<meta name="office-lite-build" content="v156-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -677,6 +677,22 @@
     .topbar-tools .tabs { width: 100%; }
     .topbar-tools .tabs button { flex: 1; }
   }
+  /* Touch screens */
+  #app-tools-toggle { display: none; }
+  #sheet-touch-handle { position: fixed; z-index: 4; width: 32px; height: 32px; margin: -16px 0 0 -16px; touch-action: none; }
+  #sheet-touch-handle[hidden] { display: none; }
+  #sheet-touch-handle::after { content: ""; position: absolute; inset: 8px; border: 2px solid #fff; border-radius: 50%; background: #136347; }
+  #grid td:not(:has(input)), #grid th { -webkit-touch-callout: none; }
+  @media (pointer: coarse) {
+    #grid td:not(:has(input)), #grid th { -webkit-user-select: none; user-select: none; }
+    [data-axis="column"] .size-grip { width: 16px; }
+    [data-axis="row"] .size-grip { height: 11px; }
+    #doc-page[data-manual-select] table { touch-action: none; }
+  }
+  @media (max-width: 600px), (max-height: 500px) {
+    #app-tools-toggle { display: inline-block; }
+    .topbar:not([data-tools]) :is(.file-shortcuts, .actions) { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -721,7 +737,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.155</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.156</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -732,6 +748,7 @@
         </div>
       </details>
     </div>
+    <button id="app-tools-toggle" type="button" aria-expanded="false">Tools</button>
     <div class="editor-controls">
       <div class="tabs" role="tablist" aria-label="Editor">
         <button id="btn-mode-excel" role="tab" aria-selected="true" aria-controls="excel-wrap" title="Open the spreadsheet editor">Spreadsheet</button>
@@ -8640,7 +8657,7 @@ function documentResizeHit(event) {
   }
   if (!cell || !table || !docPage.contains(table) || cell.closest("table") !== table) return null;
   const rect = cell.getBoundingClientRect();
-  const zone = 4;
+  const zone = matchMedia("(pointer: coarse)").matches ? 10 : 4;
   const candidates = [
     { axis: "column", side: "right", distance: Math.abs(event.clientX - rect.right) },
     { axis: "column", side: "left", distance: Math.abs(event.clientX - rect.left) },
@@ -8724,8 +8741,7 @@ function finishDocumentDragSize(commit) {
 
 docPage.addEventListener("pointerdown", event => {
   suppressDocumentResizeClick = false;
-  if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey ||
-      event.pointerType === "touch") return;
+  if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
   const hit = documentResizeHit(event);
   if (!hit) return;
   const { table, axis, index, layout, entry } = hit;
@@ -15464,7 +15480,7 @@ function selectPdfPageArea(view, cover) {
   pdfTextColor.value = "#111111";
   refreshPdfControls();
   updatePdfSelection();
-  pdfMessage.textContent = "Area selected. Right-click to copy text or copy as an image, including tables and graphics.";
+  pdfMessage.textContent = "Area selected. Right-click (or tap Edit) to copy text or copy as an image, including tables and graphics.";
 }
 
 byId("pdf-manual-select").onclick = () => {
@@ -18586,5 +18602,6 @@ restorePdfTabPreference();
 </script>
 <script src="./image-editor-v154.js?v=154"></script>
 <script src="./image-room-v154.js?v=154"></script>
+<script src="./office-touch-v156.js"></script>
 </body>
 </html>
