@@ -16,13 +16,16 @@
     handle.hidden = true;
     if (!touchInUse || currentMode !== "excel" || !hasSheetSelection || document.querySelector("dialog[open]")) return;
     const { r2, c2 } = getBounds();
-    const cell = grid.querySelector(`td[data-id="${colToName(c2) + r2}"]`);
+    // A merged area draws only its owner cell, so look up the owner of the corner.
+    const corner = colToName(c2) + r2;
+    const cell = grid.querySelector(`td[data-id="${mergeOwners.get(corner) || corner}"]`);
     if (!cell) return;
     const box = cell.getBoundingClientRect(), view = excelWrap.getBoundingClientRect();
-    if (box.right > view.right + 2 || box.bottom > Math.min(view.bottom, innerHeight) + 2 ||
-        box.right < view.left || box.bottom < view.top) return;
-    handle.style.left = box.right + "px";
-    handle.style.top = box.bottom + "px";
+    const floor = Math.min(view.bottom, innerHeight);
+    if (box.right < view.left || box.bottom < view.top || box.left > view.right || box.top > floor) return;
+    // A wide or tall merged cell can end off screen: keep the handle reachable at the visible edge.
+    handle.style.left = Math.min(box.right, view.right - 14) + "px";
+    handle.style.top = Math.min(box.bottom, floor - 14) + "px";
     handle.hidden = false;
   }
   let queued = false;

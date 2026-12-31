@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v157-1">
+<meta name="office-lite-build" content="v158-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -674,8 +674,6 @@
     .topbar .topbar-file .brand-mark { width: 30px; height: 30px; }
     .topbar-tools { gap: 4px; }
     .topbar-tools :is(button, select, summary) { min-height: 30px; padding-block: 2px; font-size: 13px; }
-    .topbar-tools .tabs { width: 100%; }
-    .topbar-tools .tabs button { flex: 1; }
   }
   /* Touch screens */
   #app-tools-toggle { display: none; }
@@ -693,6 +691,22 @@
     #app-tools-toggle { display: inline-block; }
     .topbar:not([data-tools]) :is(.file-shortcuts, .actions) { display: none; }
   }
+  /* Flow layout: fill each row before starting the next one. Wrapper boxes are dissolved so single controls wrap. */
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; }
+  .topbar .current-file-name { flex: 0 0 100%; }
+  .topbar :is(.topbar-file, .topbar-tools, .brand, .editor-controls, .tabs, .file-shortcuts, .actions, .group) { display: contents; }
+  @media (max-width: 600px), (max-height: 500px) {
+    .topbar:not([data-tools]) :is(.file-shortcuts, .actions) { display: none !important; }
+  }
+  .editor-ribbon .group, #pdf-reader > .pdf-toolbar .group, #image-editor > .image-tools .group { display: contents; }
+  :is(.editor-ribbon, #pdf-reader > .pdf-toolbar, #image-editor > .image-tools, #image-settings, #workbook-bar, #open-workbooks-bar) {
+    display: flex; flex-flow: row wrap; align-content: flex-start; align-items: center; justify-content: flex-start; gap: 6px; }
+  #pdf-reader > .pdf-toolbar h2 { flex: 0 1 auto; min-width: 0; max-width: 100%; margin: 0; }
+  #image-settings :is(fieldset, .image-option-row) { display: contents; }
+  #image-settings legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #image-settings select { width: auto; max-width: 100%; }
+  #workbook-bar :is(#workbook-tabs, #workbook-actions), #open-workbooks-bar #open-workbook-tabs { display: contents; }
+  :is(#workbook-bar, #open-workbooks-bar) { max-height: 30vh; overflow-y: auto; }
 </style>
 </head>
 <body>
@@ -737,7 +751,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.157</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.158</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -1467,7 +1481,7 @@
     <fieldset id="image-limit-settings" disabled>
       <legend>Target maximum size</legend>
       <div class="image-option-row">
-        <input id="image-target" type="number" min="0.001" step="any" placeholder="Optional" aria-label="Target maximum file size">
+        <input id="image-target" type="number" min="0.001" step="any" placeholder="Max size" title="Target maximum size (optional)" aria-label="Target maximum file size">
         <select id="image-target-unit" aria-label="Target size unit"><option value="1000">KB</option><option value="1000000">MB</option></select>
         <label id="image-allow-smaller-label"><input id="image-allow-smaller" type="checkbox" disabled>Reduce dimensions if needed</label>
       </div>
@@ -18604,5 +18618,6 @@ restorePdfTabPreference();
 <script src="./image-room-v154.js?v=154"></script>
 <script src="./office-touch-v156.js"></script>
 <script src="./office-fullview-v157.js"></script>
+<script src="./office-order-v158.js"></script>
 </body>
 </html>
