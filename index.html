@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v158-1">
+<meta name="office-lite-build" content="v159-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -707,6 +707,17 @@
   #image-settings select { width: auto; max-width: 100%; }
   #workbook-bar :is(#workbook-tabs, #workbook-actions), #open-workbooks-bar #open-workbook-tabs { display: contents; }
   :is(#workbook-bar, #open-workbooks-bar) { max-height: 30vh; overflow-y: auto; }
+  .topbar :is(#excel-tools, #word-tools):not([hidden]) { display: contents; }
+  .status-bar .current-file-name { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 650; }
+  .topbar #word-tools .full-view-open { order: -1; }
+  #sheet-bars { display: flex; flex-flow: row wrap; flex: none; align-items: center; gap: 6px; max-height: 30vh; overflow-y: auto;
+    padding: 5px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+  #sheet-bars > :not([hidden]) { display: contents; }
+  #sheet-bars:not(:has(> :not([hidden]))), body:is([data-pdf-tab], [data-image-tab]) #sheet-bars, html[data-full-view] #sheet-bars { display: none; }
+  /* Full rows stretch to the edge; the spacer keeps the last row at natural size. */
+  :is(.topbar, .editor-ribbon, #pdf-reader > .pdf-toolbar, #image-editor > .image-tools, #sheet-bars)
+    :is(button, select, output):not([popover] *, .menu-panel *, [id$="-palette"] *, .brand *) { flex-grow: 1; max-width: none; }
+  :is(.topbar, .editor-ribbon, #pdf-reader > .pdf-toolbar, #image-editor > .image-tools, #sheet-bars)::after { content: ""; flex: 999 1 0; order: 1; }
 </style>
 </head>
 <body>
@@ -751,7 +762,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.158</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.159</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
@@ -18619,5 +18630,6 @@ restorePdfTabPreference();
 <script src="./office-touch-v156.js"></script>
 <script src="./office-fullview-v157.js"></script>
 <script src="./office-order-v158.js"></script>
+<script src="./office-flow-v159.js"></script>
 </body>
 </html>
