@@ -1,5 +1,5 @@
 "use strict";
-// Finger and pen support for actions that otherwise need a mouse, and the phone "Tools" toggle.
+// The sheet selection dot (mouse, finger and pen), long-press actions for touch, and the phone "Tools" toggle.
 (() => {
   const holdDelay = 400, slop = 10, edge = 28;
   const cellSelector = "td, th[data-axis]";
@@ -9,12 +9,12 @@
   handle.setAttribute("aria-hidden", "true");
   handle.hidden = true;
   document.body.append(handle);
-  let touchInUse = false;
+  let touchInUse = matchMedia("(pointer: coarse)").matches;
   let gesture = null;
 
   function placeHandle() {
     handle.hidden = true;
-    if (!touchInUse || currentMode !== "excel" || !hasSheetSelection || document.querySelector("dialog[open]")) return;
+    if (currentMode !== "excel" || !hasSheetSelection || document.querySelector("dialog[open]")) return;
     const { r2, c2 } = getBounds();
     // A merged area draws only its owner cell, so look up the owner of the corner.
     const corner = colToName(c2) + r2;
@@ -24,6 +24,13 @@
     const floor = Math.min(view.bottom, innerHeight);
     if (box.right < view.left || box.bottom < view.top || box.left > view.right || box.top > floor) return;
     // A wide or tall merged cell can end off screen: keep the handle reachable at the visible edge.
+    // The dot follows the sheet zoom so it stays in proportion with the cells.
+    const zoom = parseFloat(grid.style.zoom) || 1;
+    const dot = Math.min(26, Math.max(5, 12 * zoom));
+    // A mouse is precise, so its grab area stays close to the dot and does not cover neighbouring cells.
+    const hit = touchInUse ? Math.min(44, Math.max(22, 32 * zoom)) : dot + 6;
+    handle.style.setProperty("--dot", dot + "px");
+    handle.style.setProperty("--hit", hit + "px");
     handle.style.left = Math.min(box.right, view.right - 14) + "px";
     handle.style.top = Math.min(box.bottom, floor - 14) + "px";
     handle.hidden = false;
@@ -49,7 +56,9 @@
     else if (x < view.left + edge) excelWrap.scrollLeft -= 24;
     if (y > Math.min(view.bottom, innerHeight) - edge) excelWrap.scrollTop += 24;
     else if (y < view.top + edge) excelWrap.scrollTop -= 24;
+    handle.style.pointerEvents = "none";      // look at the cell under the dot, not at the dot
     const target = document.elementFromPoint(x, y)?.closest(cellSelector);
+    handle.style.pointerEvents = "";
     if (!target || !grid.contains(target)) return;
     if (gesture.formula) {
       const point = formulaReferencePoint(target);
@@ -143,18 +152,39 @@
     listen(event.target);
   }, { passive: true });
 
-  handle.addEventListener("touchstart", event => {
-    finish();
-    event.preventDefault();
+  function grabRange() {
     const bounds = getBounds();
-    const { clientX: x, clientY: y } = event.touches[0];
-    const target = grid.querySelector(`td[data-id="${colToName(bounds.c2) + bounds.r2}"]`);
     selectCell(bounds.r1, bounds.c1);
     selEnd = parseId(colToName(bounds.c2) + bounds.r2);
     updateSelection();
-    gesture = { target, source: handle, x, y, active: true, fromHandle: true };
+  }
+
+  handle.addEventListener("touchstart", event => {
+    finish();
+    event.preventDefault();
+    const { clientX: x, clientY: y } = event.touches[0];
+    grabRange();
+    gesture = { source: handle, x, y, active: true, fromHandle: true };
     listen(handle);
   }, { passive: false });
+
+  handle.addEventListener("mousedown", event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    finish();
+    grabRange();
+    gesture = { source: handle, active: true, fromHandle: true };
+    const drag = moveEvent => extendTo(moveEvent.clientX, moveEvent.clientY);
+    const drop = () => {
+      removeEventListener("mousemove", drag);
+      removeEventListener("mouseup", drop);
+      removeEventListener("blur", drop);
+      finish();
+    };
+    addEventListener("mousemove", drag);
+    addEventListener("mouseup", drop);
+    addEventListener("blur", drop);
+  });
 
   // Word tables: stop the page scrolling when a finger lands on a column or row border.
   docPage.addEventListener("touchstart", event => {
@@ -162,6 +192,8 @@
     const { clientX, clientY } = event.touches[0];
     if (documentResizeHit({ target: event.target, clientX, clientY })) event.preventDefault();
   }, { passive: false });
+
+  queueHandle();
 
   const tools = document.getElementById("app-tools-toggle");
   const topbar = tools.closest(".topbar");

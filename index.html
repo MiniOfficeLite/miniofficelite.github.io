@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MiniOfficeLite</title>
 <meta name="theme-color" content="#163f32">
-<meta name="office-lite-build" content="v159-1">
+<meta name="office-lite-build" content="v160-1">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="./officelite-v141.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./icon-32-v141.png">
@@ -677,9 +677,11 @@
   }
   /* Touch screens */
   #app-tools-toggle { display: none; }
-  #sheet-touch-handle { position: fixed; z-index: 4; width: 32px; height: 32px; margin: -16px 0 0 -16px; touch-action: none; }
-  #sheet-touch-handle[hidden] { display: none; }
-  #sheet-touch-handle::after { content: ""; position: absolute; inset: 8px; border: 2px solid #fff; border-radius: 50%; background: #136347; }
+  #sheet-touch-handle { position: fixed; z-index: 4; width: var(--hit, 32px); height: var(--hit, 32px); margin: calc(var(--hit, 32px) / -2) 0 0 calc(var(--hit, 32px) / -2); touch-action: none; }
+  #sheet-touch-handle[hidden], html[data-full-view] #sheet-touch-handle { display: none; }
+  #sheet-touch-handle { cursor: crosshair; }
+  @media print { #sheet-touch-handle { display: none; } }
+  #sheet-touch-handle::after { content: ""; position: absolute; box-sizing: border-box; inset: calc((var(--hit, 32px) - var(--dot, 14px)) / 2); border: max(1px, calc(var(--dot, 14px) / 8)) solid #fff; border-radius: 50%; background: #136347; }
   #grid td:not(:has(input)), #grid th { -webkit-touch-callout: none; }
   @media (pointer: coarse) {
     #grid td:not(:has(input)), #grid th { -webkit-user-select: none; user-select: none; }
@@ -762,7 +764,7 @@
   <div class="topbar-tools">
     <div class="brand">Office Lite
       <details id="version-menu" class="menu">
-        <summary id="app-version" class="brand-version" title="Updates and sharing">V.159</summary>
+        <summary id="app-version" class="brand-version" title="Updates and sharing">V.160</summary>
         <div class="menu-panel">
           <label class="version-auto-option"><input id="version-update-auto" type="checkbox" checked>Automatic updates</label>
           <button id="version-update-check" type="button" aria-haspopup="dialog" aria-controls="app-update-dialog">Check for update</button>
